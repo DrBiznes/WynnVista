@@ -1,0 +1,206 @@
+#version 330 core
+
+// The mist of the Mistwoods, seen from outside the woods and from above them: a body of mist that fills the
+// basin up into the crowns of the giant trees, with a top of rolling billows. It is a ray-marched layer between
+// the ground and a top whose height comes from the area's map: highest over the middle of the woods, held
+// against the citadel's wall and the mountains, coming down to the height of the low walls at the rim, where
+// it goes over them and sinks to the ground behind. The billows are noise that moves the top, lit by the sun
+// through the mist, so the hollows between them are in shade.
+//
+// Inside the woods the game fogs the view itself, with the biome's fog; as that comes on, this goes out.
+
+#include "scene.glsl"
+
+uniform sampler2D uTerrainMap;  // r: height of the mist's top, g: how far past a wall spilt mist is, 0..1, a: the mist's outline
+uniform vec4 uMap;              // xy: the map's corner, camera-relative, zw: its size in blocks
+uniform float uCameraY;
+uniform vec2 uNoiseOrigin;      // the camera's place within one repeat of the noise pattern, in blocks
+uniform float uPhase;           // 0..1 over the time after which the moving patterns repeat
+uniform vec3 uLightDir;         // unit direction towards the sun or moon
+uniform vec3 uLightColor;
+uniform vec3 uAmbient;
+uniform float uGlow;            // 1 at night, less by day
+uniform float uBiomeFog;        // how far the camera is in the fog the Mistwoods' biome lays over the screen, 0..1
+
+layout(location = 0) out vec4 fragColor;       // premultiplied colour and opacity
+layout(location = 1) out float fragDistance;   // terrain distance, for the half-resolution path
+
+const float TOP = 165.0;                // the map's highest top
+const float FLOOR = 36.0;               // below the lowest ground of the woods
+const float RISE = 24.0;                // the most the billows stand above the map's top
+const float SWELL = 8.0;                // blocks the top heaves up and down by, in swells of some 128 blocks
+const float BILLOW = 15.0;              // blocks the billows stand out of it, 30 to 60 blocks across
+const float PUFF = 5.0;                 // and the puffs on them, some 15 blocks across
+const float WISP = 3.5;                 // blocks the fine noise frays the surface by
+const float SOFT = 5.0;                 // blocks below the surface over which the mist reaches its full density
+const float SPILL_BILLOW = 0.3;         // share of the billows left in mist that has spilt over a wall
+const float SPILL_GAP = 16.0;           // blocks the top of spilt mist is lowered by between its tongues
+const float EXTINCTION = 0.075;         // per block of full mist
+const float SHADE = 0.032;              // the same for the sun's light on its way through the mist
+const float AMBIENT_DEPTH = 20.0;       // blocks below the top at which the sky's light is down to 1/e
+const float NEAR_CLEAR = 0.1;           // share of the mist left right at the camera, so a player inside can see
+const float NEAR_RANGE = 80.0;          // blocks over which it returns to full
+const float FAR = 1300.0;               // blocks of ray marched at most
+const float MAX_OPACITY = 0.98;
+const int MAX_STEPS = 72;
+const float SKIRT = 56.0;               // blocks past the map's sides over which the mist runs on and thins out
+
+const float PERIOD = 2048.0;            // blocks per repeat of the noise; one of its cells is 64 blocks at scale 1
+const vec2 WIND = vec2(-3.0, 1.0);      // noise repeats the mist drifts per uPhase: 1 block a second, down the valley
+const float CHURN = 12.0;               // noise repeats the billows turn over through per uPhase; a whole number
+const float TONGUES = 8.0;              // and the tongues of spilt mist change through; a whole number
+
+const vec3 MIST = vec3(0.87, 0.96, 0.88);           // pale sage, the colour the woods' own fog has in daylight
+const float FOG_FLOOR = 0.12;           // the least brightness WynnIris gives the biome's fog
+const vec3 NIGHT_LIGHT = vec3(0.045, 0.06, 0.05);   // light of its own the mist keeps at night, times uGlow
+
+/** The map at `at`, in blocks from its corner; in `past` how far outside the map that is. */
+vec4 mistMap(vec2 at, out float past) {
+    vec2 inside = clamp(at, vec2(0.5), uMap.zw - 0.5);
+    past = length(at - inside);
+    return textureLod(uTerrainMap, inside / uMap.zw, 0.0);
+}
+
+/** Noise that is 0 along creases and rises to rounded tops between them: the shape of a cloud's billows. */
+float billow(vec3 p) {
+    float n = 2.0 * noise(p) - 1.0;
+    // A crease as sharp as the noise makes it is a line drawn on the mist.
+    return sqrt(n * n + 0.03);
+}
+
+/**
+ * The mist at p, camera-relative: x its density, 0..1, y how far below its top p is, in blocks, z how far
+ * below (positive) or above (negative) its surface, which is the top with the billows on it. `detail` is how
+ * much of the shape is worked out: 0 the billows only, 1 the puffs on them, 2 and more the fine fraying.
+ */
+vec3 mist(vec3 p, int detail) {
+    float past;
+    vec4 map = mistMap(p.xz - uMap.xy, past);
+    float area = map.a * (1.0 - smoothstep(0.0, SKIRT, past));
+    float y = uCameraY + p.y;
+    float top = map.r * 255.0;
+    // Nothing of it reaches this high here: no noise needs reading.
+    if (area <= 0.004 || y > top + RISE) return vec3(0.0, 0.0, top - RISE - y);
+    float spilt = smoothstep(0.0, 0.08, map.g);
+
+    // The pattern drifts with the wind and turns over slowly as it goes.
+    vec2 place = (uNoiseOrigin + p.xz) / PERIOD - WIND * uPhase;
+    float lift = y / PERIOD - CHURN * uPhase / 8.0;
+    float swell = noise(vec3(place, 0.31));
+    float big = billow(vec3(place * 2.0, lift * 2.0 + 0.5));
+    float mid = billow(vec3(place * 4.0 + 0.37, lift * 4.0));
+    float shape = (0.65 * big + 0.35 * mid) * mix(1.0, SPILL_BILLOW, spilt);
+    // Spilt mist goes over the wall in tongues that come and go, not as a curtain.
+    float tongue = noise(vec3(place * 4.0, 0.67 + TONGUES * uPhase));
+    float gap = spilt * (1.0 - smoothstep(0.3, 0.6, tongue)) * (SPILL_GAP * (0.4 + map.g));
+    float under = top + SWELL * (2.0 * swell - 1.0) * (1.0 - spilt) + BILLOW * (2.0 * shape - 0.9) - gap - y;
+    if (detail >= 1) under += PUFF * (2.0 * billow(vec3(place * 8.0 + 0.11, lift * 8.0)) - 0.8);
+    if (detail >= 2 && under > -WISP && under < SOFT + WISP) {
+        // Fraying only matters at the surface.
+        under += WISP * (2.0 * fbm(vec3(place * 16.0, lift * 16.0 - CHURN * uPhase), detail - 1) - 1.0);
+    }
+    if (under <= 0.0) return vec3(0.0, 0.0, under);
+    return vec3(smoothstep(0.0, SOFT, under) * smoothstep(0.0, 0.3, area), max(top - y, 0.0), under);
+}
+
+/** Henyey-Greenstein phase function, times 4 pi: 1 for light scattered evenly. */
+float phase(float towards, float g) {
+    float k = 1.0 + g * g - 2.0 * g * towards;
+    return (1.0 - g * g) / (k * sqrt(k));
+}
+
+/**
+ * Share of the sun's light that reaches p through the mist between p and the sun: three samples of the
+ * billows towards it, each standing for a longer stretch than the one before.
+ */
+float sunThrough(vec3 p) {
+    float depth = mist(p + uLightDir * 5.0, 0).x * 8.0
+            + mist(p + uLightDir * 14.0, 0).x * 14.0
+            + mist(p + uLightDir * 34.0, 0).x * 26.0;
+    // Light scattered more than once still comes through where the direct light is long gone.
+    return 0.75 * exp(-SHADE * depth) + 0.25 * exp(-0.25 * SHADE * depth);
+}
+
+/** One pixel, marched up to sceneDistance(); main() is in effect_main.glsl. */
+void effect() {
+    vec2 uv = gl_FragCoord.xy / uViewSize;
+    vec2 ndc = uv * 2.0 - 1.0;
+    vec3 dir;
+
+    // Pixels without the effect write zero rather than discarding: the half-resolution path needs their distance.
+    fragColor = vec4(0.0);
+    fragDistance = beginRay(uv, ndc, dir);
+    // The biome's fog has taken over.
+    float shown = 1.0 - uBiomeFog;
+    if (shown <= 0.004) return;
+    vec2 span = boxSpan(dir);
+    span.y = min(min(span.y, fragDistance), FAR);
+    // Within the heights that can hold mist.
+    float eye = uCameraY + rayOrigin.y;
+    if (abs(dir.y) > 1.0e-4) {
+        float a = (FLOOR - eye) / dir.y;
+        float b = (TOP + RISE - eye) / dir.y;
+        span.x = max(span.x, min(a, b));
+        span.y = min(span.y, max(a, b));
+    } else if (eye < FLOOR || eye > TOP + RISE) {
+        return;
+    }
+    if (span.y <= span.x) return;
+
+    // Lit by the sky from above and by the sun or moon through the mist. Towards the sun its thin edges are
+    // bright; away from it a little light comes back.
+    vec3 ambient = skyLight(uAmbient, uLightColor, max(dir.y, 0.0));
+    vec3 sky = MIST * ambient;
+    float towards = dot(dir, uLightDir);
+    vec3 sun = MIST * sunLight * min(0.6 * phase(towards, 0.55) + 0.4 * phase(towards, -0.25), 2.5);
+    vec3 night = NIGHT_LIGHT * uGlow;
+    // The biome's fog as it is on the screen: the game's fog colour, which WynnIris keeps from going black.
+    vec3 biomeFog = uFogColor * max(1.0, FOG_FLOOR / max(luminance(uFogColor), 1.0e-4));
+
+    vec4 cloud;
+    float cloudAt = cloudDistance(uv, ndc, dir, cloud);
+    vec4 front = vec4(0.0);
+    vec3 colour = vec3(0.0);
+    float transmittance = 1.0;
+    float firstHit = -1.0;
+
+    // Steps are short at the surface and inside the mist and long in the clear air above it, where the last
+    // sample tells how far off the surface is.
+    int steps = min(uSteps * 3 / 2, MAX_STEPS);
+    float coarse = 48.0 / float(max(steps, 8));
+    float climb = max(abs(dir.y), 0.2);
+    float t = span.x + (1.0 + 0.01 * span.x) * coarse * dither(gl_FragCoord.xy);
+    for (int i = 0; i < steps; i++) {
+        if (t >= span.y || transmittance < 0.02) break;
+        float least = (1.2 + 0.011 * t) * coarse;
+        vec3 p = rayOrigin + dir * t;
+        vec3 here = mist(p, t < 220.0 ? min(uOctaves, 4) : (t < 520.0 ? 2 : 1));
+        float dt = here.z > 0.0 ? 1.6 * least : clamp(-0.7 * here.z / climb, least, 12.0 * least + 4.0);
+        dt = min(dt, span.y - t);
+        float d = here.x * mix(NEAR_CLEAR, 1.0, smoothstep(2.0, NEAR_RANGE, t));
+        if (d > 0.004) {
+            gather(front, colour, transmittance, t, cloudAt);
+            if (firstHit < 0.0) firstHit = t;
+            // The sky's light is lost with depth below the top; the sun's on its way through the billows
+            // between here and the sun. Deep in the mist neither is worth the samples.
+            float open = exp(-here.y / AMBIENT_DEPTH);
+            float direct = transmittance > 0.08 ? sunThrough(p) : 0.0;
+            vec3 lit = sky * mix(0.55, 1.1, open) + sun * direct + night;
+            lit = mix(lit, biomeFog, uBiomeFog);
+            float alpha = 1.0 - exp(-d * EXTINCTION * dt);
+            colour += transmittance * alpha * lit;
+            transmittance *= 1.0 - alpha;
+        }
+        t += dt;
+    }
+
+    float alpha = 1.0 - transmittance;
+    if (alpha < 0.004) return;
+    gather(front, colour, transmittance, INF, cloudAt);
+    float keep = shown * min(1.0, MAX_OPACITY / alpha);
+    // Aerial perspective, a shader pack's fog, and any cloud the mist is behind.
+    float haze = 1.0 - exp(-max(firstHit, 0.0) * 0.00022);
+    fragColor = underClouds(vec4(colour, alpha) * keep, front * keep, haze, cloud, rayOrigin + dir * max(firstHit, 0.0));
+}
+
+#include "effect_main.glsl"

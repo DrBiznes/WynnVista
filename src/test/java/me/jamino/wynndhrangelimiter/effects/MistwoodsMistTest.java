@@ -1,0 +1,235 @@
+package me.jamino.wynndhrangelimiter.effects;
+
+import me.jamino.wynndhrangelimiter.visibility.MaskMode;
+import me.jamino.wynndhrangelimiter.visibility.RegionPolicy;
+import me.jamino.wynndhrangelimiter.visibility.VisibilitySnapshot;
+import org.junit.jupiter.api.Test;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class MistwoodsMistTest {
+    private static final String OVERWORLD = "minecraft:overworld";
+
+    @Test
+    void shaderIsBuiltOnTheLevelsThePlacementNames() {
+        MistwoodsMist mist = new MistwoodsMist();
+        String source = EffectProgram.source(mist.shader());
+        assertFalse(source.contains("#include"));
+        assertTrue(source.contains("const float TOP = " + (int) MistwoodsMist.TOP_Y + ".0;"));
+        assertTrue(source.contains("const float FLOOR = " + (int) MistwoodsMist.FLOOR_Y + ".0;"));
+        assertTrue(source.contains("const float RISE = " + (int) MistwoodsMist.RISE + ".0;"));
+        assertTrue(source.contains("const float SKIRT = " + (int) MistwoodsMist.SKIRT + ".0;"));
+        assertTrue(source.contains("const float PERIOD = " + (int) MistwoodsMist.NOISE_PERIOD + ".0;"));
+        assertTrue(mist.options().isEmpty());
+        assertEquals(MistwoodsMist.MAP, mist.terrainMap());
+    }
+
+    @Test
+    void billowsStayUnderTheBoxesTop() {
+        String source = EffectProgram.source(new MistwoodsMist().shader());
+        // The most the surface stands above the map's top: the swell, the billows at their fullest, the puffs
+        // on them and the fraying.
+        assertTrue(source.contains("const float SWELL = 8.0;"));
+        assertTrue(source.contains("const float BILLOW = 15.0;"));
+        assertTrue(source.contains("const float PUFF = 5.0;"));
+        assertTrue(source.contains("const float WISP = 3.5;"));
+        assertTrue(source.contains("BILLOW * (2.0 * shape - 0.9)"));
+        assertTrue(source.contains("PUFF * (2.0 * billow(vec3(place * 8.0 + 0.11, lift * 8.0)) - 0.8)"));
+        // A sample that is 0 where it should be 1 would cut the billows off flat; they are faded out instead
+        // over the last blocks, which is the gap between the two.
+        double highest = 8 + 15 * 1.1 + 5 * 1.2 + 3.5;
+        assertTrue(highest > MistwoodsMist.RISE && highest < MistwoodsMist.RISE + 12, "highest " + highest);
+    }
+
+    @Test
+    void movingPatternsWrapWithoutAJump() {
+        String source = EffectProgram.source(new MistwoodsMist().shader());
+        // Everything the shader multiplies uPhase by is a whole number of noise repeats: the wind, and the
+        // turning over of the billows, which is an eighth of CHURN at scale 1 and is only used from scale 2 up
+        // in steps that double.
+        for (String whole : new String[] {"const vec2 WIND = vec2(-3.0, 1.0);", "const float CHURN = 12.0;",
+                "const float TONGUES = 8.0;", "float lift = y / PERIOD - CHURN * uPhase / 8.0;"}) {
+            assertTrue(source.contains(whole), whole);
+        }
+        assertFalse(source.contains("lift)"), "the turning over is never used at scale 1, where it is 1.5 repeats");
+        assertTrue(source.contains("lift * 2.0") && source.contains("lift * 4.0") && source.contains("lift * 8.0")
+                && source.contains("lift * 16.0"));
+        assertEquals(MistwoodsMist.phase(0, 0.5f), MistwoodsMist.phase(MistwoodsMist.CYCLE_TICKS, 0.5f), 1e-7);
+        for (long time = -300000; time < 300000; time += 7777) {
+            float phase = MistwoodsMist.phase(time, 0);
+            assertTrue(phase >= 0 && phase < 1, "time " + time);
+        }
+        assertEquals(10.5f, MistwoodsMist.wrap(10.5), 1e-4);
+        assertEquals(MistwoodsMist.wrap(-1305.25), MistwoodsMist.wrap(-1305.25 + MistwoodsMist.NOISE_PERIOD), 1e-3);
+        // No repeat of the noise ends inside the woods, where a pattern that is not a whole number of repeats
+        // would jump: they lie between x -2048 and 0 and between z -2048 and 0.
+        WorldEffect.Bounds box = new MistwoodsMist().bounds();
+        assertTrue(box.minX() > -MistwoodsMist.NOISE_PERIOD && box.maxX() < 0);
+        assertTrue(box.minZ() > -MistwoodsMist.NOISE_PERIOD && box.maxZ() < 0);
+        // The wind drifts the mist a block a second.
+        double blocks = Math.hypot(3, 1) * MistwoodsMist.NOISE_PERIOD;
+        assertEquals(1.0, blocks / (MistwoodsMist.CYCLE_TICKS / 20.0), 0.02);
+    }
+
+    @Test
+    void mapMatchesTheBoxItIsPlacedOn() throws IOException {
+        BufferedImage map = map();
+        assertEquals(MistwoodsMist.MAP_SIZE_X, map.getWidth());
+        assertEquals(MistwoodsMist.MAP_SIZE_Z, map.getHeight());
+        assertEquals(0, Math.floorMod(MistwoodsMist.MAP_MIN_X, 16));
+        assertEquals(0, Math.floorMod(MistwoodsMist.MAP_MIN_Z, 16));
+        // Aldwell is in the woods; Fort Tericen, on Hyloch's side, is not.
+        assertEquals(255, outline(map, -1305, -686));
+        assertEquals(0, outline(map, -1231, -1033));
+        // The wall and castles towards Hyloch end the mist: none in the castle north of Aldwell or on the
+        // ground behind the wall, all of it on the woods' side of both.
+        assertEquals(0, outline(map, -1300, -890));
+        assertEquals(0, outline(map, -1150, -980));
+        assertEquals(255, outline(map, -1300, -850));
+        assertEquals(255, outline(map, -1100, -915));
+        // East of the last castle the woods run on behind the wall, and so does the mist.
+        assertEquals(255, outline(map, -1085, -960));
+        // On the woods' side of the industrial wall there is all of it, and far into Timasca none.
+        assertEquals(255, outline(map, -1605, -560));
+        assertEquals(0, outline(map, -1700, -550));
+    }
+
+    @Test
+    void topIsHighOverTheWoodsAndComesDownToTheWalls() throws IOException {
+        BufferedImage map = map();
+        // In the crowns of the giant trees over the middle of the woods and against the citadel.
+        assertEquals((int) MistwoodsMist.TOP_Y, top(map, -1305, -686));
+        assertEquals((int) MistwoodsMist.TOP_Y, top(map, -1440, -760));
+        // At the industrial wall, which stands to about y 90, a few blocks over the wall; higher with every
+        // block into the woods.
+        int atWall = top(map, -1634, -560);
+        assertTrue(atWall > 85 && atWall < 100, "at the wall " + atWall);
+        int near = top(map, -1605, -560);
+        int further = top(map, -1575, -560);
+        assertTrue(near > atWall + 10 && further > near + 10, atWall + " " + near + " " + further);
+        assertTrue(further < MistwoodsMist.TOP_Y);
+        // Nowhere above the top the shader and the box are built on.
+        for (int z = 0; z < MistwoodsMist.MAP_SIZE_Z; z++) {
+            for (int x = 0; x < MistwoodsMist.MAP_SIZE_X; x++) {
+                assertTrue((map.getRGB(x, z) >> 16 & 0xFF) <= MistwoodsMist.TOP_Y, x + " " + z);
+            }
+        }
+    }
+
+    @Test
+    void mistSpillsOverTheIndustrialWallAndSinksBehindIt() throws IOException {
+        BufferedImage map = map();
+        // Inside the woods nothing is spilt mist.
+        assertEquals(0, spilt(map, -1605, -560));
+        assertEquals(0, spilt(map, -1305, -686));
+        // Behind the wall it is: further from the wall with every block, lower and thinner.
+        int[] behind = {-1645, -1655, -1668};
+        for (int i = 0; i < behind.length; i++) {
+            assertTrue(spilt(map, behind[i], -560) > 0, "at x " + behind[i]);
+            assertTrue(outline(map, behind[i], -560) > 0, "at x " + behind[i]);
+            if (i == 0) continue;
+            assertTrue(spilt(map, behind[i], -560) > spilt(map, behind[i - 1], -560));
+            assertTrue(top(map, behind[i], -560) < top(map, behind[i - 1], -560));
+            assertTrue(outline(map, behind[i], -560) < outline(map, behind[i - 1], -560));
+        }
+        assertTrue(top(map, behind[0], -560) < top(map, -1634, -560), "lower than at the wall");
+        // Hyloch stands higher than its wall: the mist piles up against it and none goes over, nor through
+        // the castle north of Aldwell.
+        assertEquals(0, spilt(map, -1210, -945));
+        assertEquals(0, spilt(map, -1300, -890));
+        String source = EffectProgram.source(new MistwoodsMist().shader());
+        assertTrue(source.contains("float spilt = smoothstep(0.0, 0.08, map.g);"));
+    }
+
+    @Test
+    void boxHoldsTheMistAndItsBillows() {
+        WorldEffect.Bounds box = new MistwoodsMist().bounds();
+        assertEquals(MistwoodsMist.FLOOR_Y, box.minY());
+        assertEquals(MistwoodsMist.TOP_Y + MistwoodsMist.RISE, box.maxY());
+        // The mist runs on past the map, as far south as the wall to the wastelands (about z -425).
+        assertEquals(MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z + MistwoodsMist.SKIRT, box.maxZ());
+        assertTrue(box.maxZ() > -425);
+        assertEquals(MistwoodsMist.MAP_MIN_X - MistwoodsMist.SKIRT, box.minX());
+    }
+
+    @Test
+    void inRangeFromTheWoodsAndTheLandAroundThem() {
+        MistwoodsMist mist = new MistwoodsMist();
+        assertTrue(mist.inRange(-1305, 60, -686), "Aldwell");
+        assertTrue(mist.inRange(-1231, 150, -1033), "Fort Tericen");
+        assertTrue(mist.inRange(-1620, 250, -830), "the citadel");
+        assertTrue(mist.inRange(MistwoodsMist.MAP_MIN_X - 1300, 150, -700));
+        assertFalse(mist.inRange(MistwoodsMist.MAP_MIN_X - MistwoodsMist.SKIRT - MistwoodsMist.REACH - 5, 150, -700));
+        assertTrue(mist.maxViewDistance() >= MistwoodsMist.REACH);
+    }
+
+    @Test
+    void shownWithTheMainMapTerrainAroundIt() {
+        MistwoodsMist mist = new MistwoodsMist();
+        VisibilitySnapshot main = new VisibilitySnapshot("play.wynncraft.com", OVERWORLD, MaskMode.MAIN,
+                RegionPolicy.mask(MaskMode.MAIN), 1);
+        VisibilitySnapshot light = new VisibilitySnapshot("play.wynncraft.com", OVERWORLD, MaskMode.LIGHT,
+                RegionPolicy.mask(MaskMode.LIGHT), 1);
+        assertTrue(EffectRegion.shows(main, true, OVERWORLD, -1231, -1033, mist.anchorX(), mist.anchorZ()));
+        assertFalse(EffectRegion.shows(light, true, OVERWORLD, -1231, -1033, mist.anchorX(), mist.anchorZ()));
+        // The anchor is on the map.
+        assertTrue(mist.anchorX() > MistwoodsMist.MAP_MIN_X
+                && mist.anchorX() < MistwoodsMist.MAP_MIN_X + MistwoodsMist.MAP_SIZE_X);
+        assertTrue(mist.anchorZ() > MistwoodsMist.MAP_MIN_Z
+                && mist.anchorZ() < MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z);
+    }
+
+    @Test
+    void goesOutAsABiomesFogComesOn() {
+        // The game's default fog ends at 1024 blocks; a biome with a fog of its own ends it far nearer.
+        assertEquals(0f, MistwoodsMist.fogTarget(1024));
+        assertEquals(1f, MistwoodsMist.fogTarget(96));
+        assertEquals(1f, MistwoodsMist.fogTarget(MistwoodsMist.FOG_NEAR - 1));
+        assertEquals(0f, MistwoodsMist.fogTarget(MistwoodsMist.FOG_NEAR));
+        // It goes evenly, not in one frame, and gets there.
+        assertEquals(0.3f, MistwoodsMist.ease(0.3f, 1, 0));
+        assertEquals(1 - Math.exp(-1), MistwoodsMist.ease(0, 1, MistwoodsMist.FOG_EASE), 1e-6);
+        assertEquals(1f, MistwoodsMist.ease(0, 1, 60), 1e-6);
+        assertEquals(1f, MistwoodsMist.ease(0, 1, Double.MAX_VALUE));
+        assertEquals(0f, MistwoodsMist.ease(1, 0, Double.MAX_VALUE));
+        String source = EffectProgram.source(new MistwoodsMist().shader());
+        assertTrue(source.contains("uniform float uBiomeFog;"));
+        assertTrue(source.contains("float shown = 1.0 - uBiomeFog;"));
+        assertTrue(source.contains("if (shown <= 0.004) return;"));
+    }
+
+    private static BufferedImage map() throws IOException {
+        try (InputStream in = MistwoodsMist.class.getResourceAsStream(
+                "/assets/wynnvista/textures/effects/" + MistwoodsMist.MAP)) {
+            assertNotNull(in, "the map is shipped with the mod");
+            return ImageIO.read(in);
+        }
+    }
+
+    private static int texel(BufferedImage map, int x, int z) {
+        return map.getRGB(x - MistwoodsMist.MAP_MIN_X, z - MistwoodsMist.MAP_MIN_Z);
+    }
+
+    /** Red: the height of the mist's top over a block column. */
+    private static int top(BufferedImage map, int x, int z) {
+        return texel(map, x, z) >> 16 & 0xFF;
+    }
+
+    /** Green: how far past a wall the column's mist has spilt, 0 inside the woods. */
+    private static int spilt(BufferedImage map, int x, int z) {
+        return texel(map, x, z) >> 8 & 0xFF;
+    }
+
+    /** Alpha: the mist's outline, 255 where there is all of it. */
+    private static int outline(BufferedImage map, int x, int z) {
+        return texel(map, x, z) >>> 24;
+    }
+}

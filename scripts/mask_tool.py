@@ -16,7 +16,7 @@ import struct
 import numpy as np
 from PIL import Image
 
-MAGIC = b"WVMASK1\n"
+MAGICS = (b"WVMASK1\n", b"WVMASK2\n")  # the second adds the leaves layer
 DISTANCE_SCALE = 4  # the reduced map stores the distance into the void in quarter blocks
 FALL_FOOT = 2       # a waterfall into the void reaches down to this height or lower
 FALL_HEIGHT = 8     # and is at least this many blocks of water high
@@ -26,8 +26,9 @@ FALL_REACH = 16     # blocks around a waterfall over which the reduced map's alp
 class Mask:
     def __init__(self, path: Path):
         with gzip.open(path, "rb") as f:
-            if f.read(len(MAGIC)) != MAGIC:
-                raise SystemExit(f"{path} is not a WVMASK1 file")
+            magic = f.read(len(MAGICS[0]))
+            if magic not in MAGICS:
+                raise SystemExit(f"{path} is not a WVMASK file")
             self.min_x, self.min_y, self.min_z, self.size_x, self.size_y, self.size_z = struct.unpack(">6i", f.read(24))
             chunks = (self.size_x // 16) * (self.size_z // 16)
             self.recorded = np.frombuffer(f.read(chunks), np.uint8).reshape(self.size_z // 16, self.size_x // 16)
@@ -37,6 +38,11 @@ class Mask:
             # [y, z, x], True where a block is filled.
             self.solid = np.unpackbits(np.frombuffer(f.read(size), np.uint8), bitorder="little")[:count].reshape(shape).astype(bool)
             self.fluid = np.unpackbits(np.frombuffer(f.read(size), np.uint8), bitorder="little")[:count].reshape(shape).astype(bool)
+            # Leaves, a subset of solid; none in a WVMASK1 file, which did not record them.
+            if magic == MAGICS[1]:
+                self.leaves = np.unpackbits(np.frombuffer(f.read(size), np.uint8), bitorder="little")[:count].reshape(shape).astype(bool)
+            else:
+                self.leaves = np.zeros(shape, bool)
 
 
 def cmd_info(mask: Mask, args) -> None:
@@ -46,7 +52,8 @@ def cmd_info(mask: Mask, args) -> None:
     missing = np.argwhere(mask.recorded == 0)
     for cz, cx in missing[:20]:
         print(f"  missing chunk at block {mask.min_x + cx * 16 + 8}, {mask.min_z + cz * 16 + 8}")
-    print(f"visible blocks: {int(mask.solid.sum()):,}; fluid blocks: {int(mask.fluid.sum()):,}")
+    print(f"visible blocks: {int(mask.solid.sum()):,}; fluid blocks: {int(mask.fluid.sum()):,}; "
+          f"leaves: {int(mask.leaves.sum()):,}")
     any_solid = mask.solid.any(axis=0)
     print(f"columns with no block at all (void): {100 * (1 - any_solid.mean()):.1f}%")
     per_level = mask.solid.sum(axis=(1, 2))
@@ -77,7 +84,15 @@ def cmd_preview(mask: Mask, args) -> None:
         grey = np.where(any_solid, 40 + values * 215 // span, 0).astype(np.uint8)
         Image.fromarray(grey).save(out / f"{args.name}_{name}.png")
     Image.fromarray(np.minimum(layers * 40, 255).astype(np.uint8)).save(out / f"{args.name}_layers.png")
-    print(f"wrote {args.name}_top.png, {args.name}_bottom.png, {args.name}_layers.png to {out}")
+    written = f"{args.name}_top.png, {args.name}_bottom.png, {args.name}_layers.png"
+    if mask.leaves.any():
+        # The highest block that is not leaves: ground, buildings, and the trunks and boughs of trees.
+        wood = mask.solid & ~mask.leaves
+        wood_top = mask.size_y - 1 - np.argmax(wood[::-1], axis=0)
+        grey = np.where(wood.any(axis=0), 40 + wood_top * 215 // span, 0).astype(np.uint8)
+        Image.fromarray(grey).save(out / f"{args.name}_wood.png")
+        written += f", {args.name}_wood.png"
+    print(f"wrote {written} to {out}")
     print(f"columns with 2 or more layers: {100 * (layers >= 2).mean():.1f}%, 4 or more: {100 * (layers >= 4).mean():.1f}%")
 
 
@@ -136,6 +151,200 @@ def cmd_reduce(mask: Mask, args) -> None:
           f"water outside any block column {int((fluid & ~solid).any(axis=0).sum())}")
 
 
+def components(mask: np.ndarray) -> tuple[np.ndarray, int]:
+    """Labels the 8-connected groups of True columns from 1; 0 elsewhere. Returns the labels and their number."""
+    labels = np.zeros(mask.shape, np.int32)
+    size_z, size_x = mask.shape
+    count = 0
+    for z0, x0 in zip(*np.nonzero(mask)):
+        if labels[z0, x0]:
+            continue
+        count += 1
+        labels[z0, x0] = count
+        stack = [(z0, x0)]
+        while stack:
+            z, x = stack.pop()
+            for zz in range(max(z - 1, 0), min(z + 2, size_z)):
+                for xx in range(max(x - 1, 0), min(x + 2, size_x)):
+                    if mask[zz, xx] and not labels[zz, xx]:
+                        labels[zz, xx] = count
+                        stack.append((zz, xx))
+    return labels, count
+
+
+def box_blur(values: np.ndarray, radius: int) -> np.ndarray:
+    """Mean over a square of side 2 * radius + 1 around each column; the edge columns are repeated outward."""
+    out = values.astype(np.float32)
+    for axis in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (radius + 1, radius)
+        total = np.cumsum(np.pad(out, pad, mode="edge"), axis=axis)
+        span = 2 * radius + 1
+        out = (np.take(total, np.arange(span, total.shape[axis]), axis=axis)
+               - np.take(total, np.arange(0, total.shape[axis] - span), axis=axis)) / span
+    return out
+
+
+# The Mistwoods' mist (MistwoodsMist): the levels its map is cut at.
+MIST_TOP = 165              # the mist's top over the middle of the woods: in the crowns of the giant trees
+MIST_CANOPY = 102           # leaves below this are the lower canopy, which is what makes a place part of the woods
+MIST_FOREST_BLUR = 20       # blocks over which the cover of leaves is averaged to find the woods
+MIST_FOREST_COVER = 0.12    # share of columns under leaves above which a place is in the woods
+MIST_FADE = 48              # blocks past the woods' edge over which the mist thins to nothing
+MIST_SINK = 70              # blocks its top has come down by where it has
+# The wall and the castles that part the woods from Hyloch and the highlands, as a line through them from west
+# to east, x and z: the two towers beside the citadel, the castle north of Aldwell, the wall and the castle at
+# its east end, then north along that castle's east side: the woods east of it run on behind the wall there.
+# The mist lies south of the line.
+MIST_NORTH = ((-1728, -849), (-1375, -849), (-1325, -867), (-1268, -867), (-1257, -910), (-1243, -931),
+              (-1190, -931), (-1165, -938), (-1124, -945), (-1118, -1040), (-913, -1040))
+# The industrial wall between the woods and Timasca, which runs south from the citadel's gate, as a line
+# through it from north to south, z and x. North of z -665 the citadel itself is the border. The mist lies
+# east of the line.
+MIST_WEST = ((-1040, -1728), (-666, -1728), (-664, -1637), (-520, -1636), (-508, -1624), (-465, -1624))
+MIST_BORDER_FADE = 3        # blocks inside those lines over which the mist comes to its full density at a castle
+MIST_BORDER_RISE = 0.6      # blocks the mist's top rises per block into the woods from a wall on those lines
+MIST_BORDER_FREE = 140      # a castle this high holds the mist at any height, and nothing spills over it
+MIST_CREST = 4              # blocks the mist stands over the top of a wall it spills over
+MIST_SPILL_REACH = 40       # blocks past a wall within which the spilt mist has thinned to nothing
+MIST_SPILL_FALL = 1.0       # blocks its top drops per block away from the wall, until it lies on the ground
+MIST_SPILL_THICK = 7        # blocks it is deep where it lies on the ground right behind the wall
+MIST_SPILL_SOURCE = 8       # blocks from the wall within which there must be woods for mist to spill there
+MIST_SPILL_BEHIND = (6, 14)  # blocks past the line between which the ground has to be lower than the wall
+MIST_SPILL_DROP = 4         # by this many blocks
+MIST_SPILL_WALL = 110       # mist spills over nothing higher than this: the castles' lower wings are not walls
+MIST_SPILL_CLEAR = 30       # blocks past the line within which nothing may stand higher than the wall
+MIST_SPILL_RUN = 12         # blocks of line over which what spills and what does not is evened out
+MIST_BORDER_EVEN = 12       # blocks of line over which the height of what it runs through is averaged
+MIST_SMOOTH = 9             # blocks the top is averaged over, twice
+
+
+def cmd_reduce_mistwoods(mask: Mask, args) -> None:
+    """The Mistwoods' map: the mist's top and outline (see "Mistwoods map" in docs/TERRAIN_MASKS.md)."""
+    solid = mask.solid
+    wood = solid & ~mask.leaves
+    height, size_z, size_x = solid.shape
+
+    # The woods: where leaves cover the ground, as one piece with its clearings filled in. Only the lower
+    # canopy counts: the cherry trees of Hyloch stand on higher ground beside the woods.
+    canopy = mask.leaves[:MIST_CANOPY - mask.min_y].any(axis=0)
+    cover = box_blur(box_blur(canopy, MIST_FOREST_BLUR), MIST_FOREST_BLUR)
+    labels, count = components(cover > MIST_FOREST_COVER)
+    sizes = np.bincount(labels.ravel(), minlength=count + 1)
+    sizes[0] = 0
+    woods = labels == np.argmax(sizes)
+    outside, _ = components(np.pad(~woods, 1, constant_values=True))
+    woods = outside[1:-1, 1:-1] != outside[0, 0]
+
+    # The two borders drawn by hand. `inside` is the distance into the woods from the nearer of them, negative
+    # past it.
+    xs, zs = mask.min_x + np.arange(size_x) + 0.5, mask.min_z + np.arange(size_z) + 0.5
+    north = np.interp(xs, [x for x, _ in MIST_NORTH], [z for _, z in MIST_NORTH])
+    west = np.interp(zs, [z for z, _ in MIST_WEST], [x for _, x in MIST_WEST])
+    inside = np.minimum((zs[:, None] - north[None]) / np.sqrt(1 + np.gradient(north) ** 2)[None],
+                        (xs[None] - west[:, None]) / np.sqrt(1 + np.gradient(west) ** 2)[:, None])
+    woods_within = woods & (inside > 0)
+
+    # What each line runs through, cell by cell: the height of a wall or castle, or of bare ground where there
+    # is neither. It is the middle one of 21 blocks of line, so that a tree beside the wall or a gap in its
+    # battlements does not count. Mist spills over a cell that is a wall and has woods right behind it.
+    wood_top = np.where(wood.any(axis=0), height - 1 - np.argmax(wood[::-1], axis=0), 0) + mask.min_y
+    near_woods = distance_to(woods_within, MIST_SPILL_SOURCE) < MIST_SPILL_SOURCE
+    line_z, line_x, line_top = [], [], []
+    for line in ([(x, z) for x, z in MIST_NORTH], [(x, z) for z, x in MIST_WEST]):
+        cells = []
+        for (x0, z0), (x1, z1) in zip(line, line[1:]):
+            steps = int(max(abs(x1 - x0), abs(z1 - z0)))
+            cells += [(round(z0 + (z1 - z0) * i / steps) - mask.min_z, round(x0 + (x1 - x0) * i / steps) - mask.min_x)
+                      for i in range(steps)]
+        cells = [(z, x) for z, x in cells if 4 < z < size_z - 5 and 4 < x < size_x - 5]
+        tops = np.array([wood_top[z - 4:z + 5, x - 4:x + 5].max() for z, x in cells], np.float32)
+        middle = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(tops, 10, mode="edge"), 21), axis=1)
+        line_z += [z for z, _ in cells]
+        line_x += [x for _, x in cells]
+        # Evened out along the line: every step in it would show as a crease running into the woods.
+        line_top += list(box_blur(middle[None], MIST_BORDER_EVEN)[0])
+    line_z, line_x, line_top = np.array(line_z), np.array(line_x), np.array(line_top, np.float32)
+    line_wall = line_top < MIST_BORDER_FREE
+    line_spills = (line_top <= MIST_SPILL_WALL) & near_woods[line_z, line_x]
+
+    # Every column's nearest cell of those lines.
+    nearest = np.zeros((size_z, size_x), np.int32)
+    columns = np.arange(size_x)
+    for z in range(size_z):
+        nearest[z] = np.argmin((line_z[:, None] - z) ** 2 + (line_x[:, None] - columns[None]) ** 2, axis=0)
+    to_line = np.hypot(line_z[nearest] - np.arange(size_z)[:, None], line_x[nearest] - columns[None])
+    wall_top = line_top[nearest]
+    # A wall has lower ground behind it for the mist to sink to; a castle the line runs through, or a terrace
+    # as high as the wall, has not, and mist would have to pass through it. The stretches that spill are then
+    # evened out over MIST_SPILL_RUN blocks of line.
+    ground = box_blur(wood_top, 2)
+    behind = (inside <= 0) & (to_line >= MIST_SPILL_BEHIND[0]) & (to_line <= MIST_SPILL_BEHIND[1])
+    highest = np.zeros(len(line_top), np.float32)
+    seen = np.zeros(len(line_top), bool)
+    np.maximum.at(highest, nearest[behind], ground[behind])
+    seen[nearest[behind]] = True
+    line_spills &= seen & (highest < line_top - MIST_SPILL_DROP)
+    # Nor does it spill where something behind the wall stands higher than the wall: it would go through that.
+    behind = (inside <= 0) & (to_line >= 2) & (to_line <= MIST_SPILL_CLEAR)
+    highest = np.zeros(len(line_top), np.float32)
+    np.maximum.at(highest, nearest[behind], ground[behind])
+    line_spills &= highest <= line_top + 2
+    run = np.lib.stride_tricks.sliding_window_view(np.pad(line_spills, MIST_SPILL_RUN // 2, mode="edge"), MIST_SPILL_RUN + 1)
+    line_spills = run.mean(axis=1) > 0.5
+
+    # Inside the lines the mist's top stands MIST_CREST over a wall and rises from it into the woods, up to
+    # MIST_TOP; a castle holds it at any height. Where the woods end without a wall it thins out and sinks.
+    top = np.where(line_wall[nearest], np.minimum(wall_top + MIST_CREST + MIST_BORDER_RISE * to_line, MIST_TOP), MIST_TOP)
+    held = np.clip(inside / MIST_BORDER_FADE, 0, 1)
+    held = np.where(line_spills[nearest], 1, held * held * (3 - 2 * held))
+    edge = 1 - distance_to(woods_within, MIST_FADE) / MIST_FADE
+    area = np.where(inside > 0, edge * held, 0)
+    top = top - MIST_SINK * (1 - edge) ** 2
+
+    # Past a wall it spills over: its top drops away from the wall's until the mist lies on the ground, thinner
+    # and thinner. `spill` is how far past the wall a column is, as a share of MIST_SPILL_REACH.
+    past = (inside <= 0) & line_spills[nearest] & (to_line < MIST_SPILL_REACH)
+    spill = np.where(past, np.clip(to_line / MIST_SPILL_REACH, 0, 1), 0)
+    spilt = np.maximum(wall_top + MIST_CREST - MIST_SPILL_FALL * to_line, ground + MIST_SPILL_THICK * (1 - spill))
+    top = np.where(past, spilt, top)
+    area = np.where(past, (1 - spill) ** 0.5, area)
+    # A stretch of wall that spills ends at one that does not; the mist's edge there is not a cut.
+    area = np.where(inside <= 0, box_blur(box_blur(area, 3), 3) * past, area)
+
+    top = np.clip(box_blur(box_blur(top, MIST_SMOOTH), MIST_SMOOTH), 0, 255)
+    area = np.clip(area, 0, 1)
+
+    out = np.zeros((size_z, size_x, 4), np.uint8)
+    out[..., 0] = np.round(top)
+    out[..., 1] = np.round(spill * 255)
+    out[..., 3] = np.round(area * 255)
+    path = Path(args.out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(out, "RGBA").save(path, optimize=True)
+    there = area > 0.5
+    print(f"wrote {path}: {size_x} x {size_z}, {path.stat().st_size:,} bytes")
+    print(f"origin x {mask.min_x}, z {mask.min_z}; woods {100 * woods_within.mean():.1f}% of columns, "
+          f"mist over {100 * (area > 0).mean():.1f}%, spilt over {100 * past.mean():.1f}%; its top "
+          f"{np.percentile(top[there & ~past], [1, 25, 50, 99]).round(0)} in the woods, "
+          f"{int(line_spills.sum())} of {len(line_top)} blocks of border spill, their wall "
+          f"{np.percentile(line_top[line_spills], [5, 50, 95]).round(0)} high")
+    if args.preview:
+        preview = Path(args.preview)
+        preview.mkdir(parents=True, exist_ok=True)
+        shade = np.clip(wood_top / 255, 0, 1) * 110
+        picture = np.repeat(shade[..., None], 3, axis=-1)
+        level = np.clip((top - 60) / (MIST_TOP - 60), 0, 1)
+        tint = np.stack((60 + 195 * level, 110 + 145 * level, 255 * np.ones_like(level)), axis=-1)
+        covers = (area * (top > wood_top))[..., None]
+        picture = np.round(picture * (1 - covers) + tint * covers).astype(np.uint8)
+        picture[past & (area > 0.05)] = (255, 120, 60)
+        picture[line_z, line_x] = np.where(line_spills[:, None], (255, 0, 255), (255, 255, 0))
+        Image.fromarray(picture).save(preview / "mistwoods_map.png")
+        print(f"wrote {preview / 'mistwoods_map.png'}: the mist where it stands above what is there, lighter where "
+              f"it is higher; spilt mist orange; the borders magenta where mist spills, yellow where not")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("mask", type=Path)
@@ -148,6 +357,10 @@ def main() -> None:
     p = sub.add_parser("reduce")
     p.add_argument("--out", required=True, help="PNG to write, under src/main/resources/assets/wynnvista/textures/effects/")
     p.set_defaults(run=cmd_reduce)
+    p = sub.add_parser("reduce-mistwoods")
+    p.add_argument("--out", required=True, help="PNG to write, under src/main/resources/assets/wynnvista/textures/effects/")
+    p.add_argument("--preview", help="folder for a picture of what the map holds")
+    p.set_defaults(run=cmd_reduce_mistwoods)
     args = parser.parse_args()
     args.run(Mask(args.mask), args)
 

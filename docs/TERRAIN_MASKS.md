@@ -9,6 +9,7 @@ Masks so far:
 | Area | File | Box (blocks) | Recorded |
 | --- | --- | --- | --- |
 | Sky Islands | `masks/sky_islands.wvmask` (2.0 MB) | x 704..1535, y 0..255, z -5008..-4369 | 2026-10-07, 2,080 of 2,080 chunks |
+| Mistwoods | `masks/mistwoods.wvmask` (1.9 MB) | x -1728..-913, y 0..255, z -1040..-465 | 2026-11-20, 1,761 of 1,836 chunks. The 75 missing are the east edge (x -1008..-913, z -768..-465), in the province's mountains. The south stops at z -465, at the wall to the wastelands, which could not be passed |
 
 ## What is recorded
 
@@ -16,6 +17,7 @@ For every block position in a chunk-aligned box, over the world's whole height, 
 
 - **Visible**: any block that is drawn. Air, barriers, light blocks and structure voids are left out (`BlockRenderType.INVISIBLE`).
 - **Fluid**: any block holding water or lava, including waterlogged blocks. A waterlogged stair is in both.
+- **Leaves** (from 2026-11-20, for the Mistwoods): any block in the tag `minecraft:leaves`. What is left of a tree without them is its trunk and boughs, so a canopy can be told from the wood that carries it.
 
 It comes from the chunks the client has loaded, so it is the real server terrain, not LOD data. Not recorded: entities (Wynncraft builds some decoration from display entities), block types, and anything the server changes later.
 
@@ -46,11 +48,12 @@ A chunk is recorded once, the first time it is seen loaded. A chunk the server s
 
 | Bytes | Content |
 | --- | --- |
-| 8 | `WVMASK1\n` |
+| 8 | `WVMASK2\n` (`WVMASK1\n` in `sky_islands.wvmask`, which has no leaves) |
 | 6 x 4 | ints `minX`, `minY`, `minZ`, `sizeX`, `sizeY`, `sizeZ` |
 | `sizeX/16 * sizeZ/16` | one byte per chunk, 1 when recorded; x runs first, then z |
 | `ceil(sizeX * sizeY * sizeZ / 8)` | visible blocks, one bit each |
 | the same again | fluid blocks, one bit each |
+| the same again, `WVMASK2` only | leaves (the block tag `minecraft:leaves`), one bit each; every one is also a visible block |
 
 A block's bit index is `(y * sizeZ + z) * sizeX + x`, with x, y and z counted from the minimum corner; the lowest bit of each byte comes first.
 
@@ -63,11 +66,11 @@ python scripts/mask_tool.py masks/sky_islands.wvmask info
 python scripts/mask_tool.py masks/sky_islands.wvmask preview --name sky_islands
 ```
 
-`info` prints the box, the chunks missing, the block counts and how the blocks are spread over height. `preview` writes three top-down pictures to `build/mask-preview/`: the highest block of each column, the lowest, and the number of separate layers (a layer starts wherever a filled block has an empty one beneath it). `Mask` in the same file loads the two bit sets as numpy arrays indexed `[y, z, x]`.
+`info` prints the box, the chunks missing, the block counts and how the blocks are spread over height. `preview` writes three top-down pictures (four for a mask with leaves: the fourth is the highest block that is not a leaf) to `build/mask-preview/`: the highest block of each column, the lowest, and the number of separate layers (a layer starts wherever a filled block has an empty one beneath it). `Mask` in the same file loads the two bit sets as numpy arrays indexed `[y, z, x]`.
 
 ## Reduced map
 
-Effects do not read the mask. `mask_tool.py reduce` turns it into a picture with one texel per block column, shipped as a mod asset and bound as `uTerrainMap` to an effect that names it in `WorldEffect.terrainMap()`. Both Sky Islands effects do.
+Effects do not read the mask. `mask_tool.py reduce` turns it into a picture with one texel per block column, shipped as a mod asset and bound as `uTerrainMap` to an effect that names it in `WorldEffect.terrainMap()`. Both Sky Islands effects do, with the map below; the Mistwoods have a map of their own kind (see Mistwoods map).
 
 ```
 python scripts/mask_tool.py masks/sky_islands.wvmask reduce --out src/main/resources/assets/wynnvista/textures/effects/sky_islands.png
@@ -83,6 +86,39 @@ python scripts/mask_tool.py masks/sky_islands.wvmask reduce --out src/main/resou
 The texel of block column `x, z` is `x - minX, z - minZ`, with the box of the mask. `sky_islands.png` is 832 x 640 and 419 KB. When the mask is recorded again the map has to be regenerated; `SkyIslandsVoidTest` checks its size and two known columns.
 
 A 2D map was chosen over a 3D texture or distance field because the effects it is meant for are not marched: they ask whether a terrain pixel is on an underside, or how far a point is from the nearest island. Half of the area's columns have more than one layer, but what matters to light and wind coming from below is the lowest one.
+
+## Mistwoods map
+
+The mist of the Mistwoods (`MistwoodsMist`) needs other things from its mask than the Sky Islands effects: how high the mist stands over every column, where it ends, and where it has gone over a wall. `mask_tool.py reduce-mistwoods` writes them as one picture of 816 x 576:
+
+```
+python scripts/mask_tool.py masks/mistwoods.wvmask reduce-mistwoods --out src/main/resources/assets/wynnvista/textures/effects/mistwoods.png --preview build/mask-preview
+```
+
+| Channel | Content |
+| --- | --- |
+| Red | y of the mist's top, before the shader puts its billows on it |
+| Green | For mist that has spilt over a wall: how far past the wall the column is, as a share of 40 blocks. 0 inside the woods |
+| Blue | Not used |
+| Alpha | The mist's outline: 255 where there is all of it, falling to 0 over 48 blocks past the woods' edge and over the 40 blocks of a spill |
+
+The texel of block column `x, z` is `x - minX, z - minZ`. `mistwoods.png` is 68 KB. `MistwoodsMistTest` checks its size and known columns. The version of 2026-11-20 (two tiles: the flow around obstacles, ledges that spill, a height walls held the deck at) is in the history of the branch `mistwoods`.
+
+- **The woods** are where leaves below y 102, the lower canopy, cover more than 12% of the columns, averaged twice over 41 blocks: the largest such piece, with its clearings filled. Only the lower canopy counts, because the mask does not tell a cherry tree from a Mistwoods tree and Hyloch's cherry trees stand on higher ground beside the woods.
+- **Two borders are lines drawn by hand** through the buildings that make them, because the mist ends there whatever grows behind them. `MIST_NORTH` runs through the wall and castles towards Hyloch and the highlands: the two towers beside the citadel (`-1408 -858`, `-1385 -858`), the castle north of Aldwell (`-1295 -885`), the wall and the castle at its east end (`-1150 -965`), then north along that castle's east side, because east of it the woods run on behind the wall. `MIST_WEST` runs through the industrial wall towards Timasca, south from the citadel's gate at about x -1636.
+- **The top** is y 165 over the middle of the woods, in the crowns of the giant trees, and against the citadel's wall and the mountains, which are higher. Along the two lines it is 4 blocks over the height of what the line runs through, and rises from there by 0.6 blocks per block into the woods: the industrial wall stands to y 77 to 102, so the mist comes down to it over some 120 blocks. That height is the highest block that is not a leaf within 4 blocks of the line, then the middle value of 21 blocks of line (a tree beside the wall or a gap in its battlements does not count), then averaged over 25 blocks of line, since every step in it showed as a crease running into the woods. A castle of 140 blocks or more holds the mist at any height. Where the woods end without a wall the top sinks by up to 70 blocks as the mist thins out. The whole is averaged twice over 19 blocks.
+- **Spills.** Mist goes over a stretch of border that is a wall no higher than y 110, has woods within 8 blocks, has ground at least 4 blocks lower than its top 6 to 14 blocks behind it, and has nothing higher than itself within 30 blocks behind it. Past such a wall the top drops by a block per block from 4 over the wall until the mist lies 7 blocks deep on the ground, thinning to nothing at 40 blocks. With the mask as recorded that is 91 blocks of the industrial wall and nothing on Hyloch's side: Hyloch stands higher than its wall, and the castles there are not walls. The mist piles up against them instead.
+
+The numbers are constants at the head of that part of `mask_tool.py` (`MIST_*`). `MIST_TOP` has to agree with `TOP` in `mistwoods_mist.fsh` and `MistwoodsMist.TOP_Y`.
+
+## Mistwoods: what the mask shows
+
+- 1,761 of 1,836 chunks. The strip that is missing is in the mountains east of the woods; the south stops at z -465, some 40 blocks short of the wall to the wastelands, which cannot be passed.
+- 44.1 million visible blocks, 68,377 fluid blocks, 508,909 leaves over 19% of the columns, nearly all of them in the woods.
+- The forest floor is mostly at y 40 to 63, most often about y 50. At y 60 to 100 the land around it is already solid on two sides: the citadel's plateau in the north-west and the mountains in the south-east.
+- The leaves are in two tiers. 55% of them are below y 96: the gathering trees and the lower boughs of the giant trees. Between y 104 and y 128 there are few, and above that are the giant trees' crowns, up to y 215.
+- The giant trunks are 16 to 25 blocks across at y 110 and their wood reaches y 180 to 252. The clearest are at about `-1389 -563`, `-1536 -538`, `-1170 -725`, `-1238 -820` and `-1405 -713`, with the Aldwell group around `-1286 -670`, `-1273 -724`, `-1313 -711` and `-1323 -679`.
+- Aldwell has its ground at y 40 to 55 and platforms on every level from y 72 to about y 150.
 
 ## Sky Islands: what the mask shows
 
