@@ -29,10 +29,11 @@ const float LAYER_CELL[LAYERS] = float[](8.0, 8.0, 4.0, 4.0);
 const int ISLES = 3;                    // levels of islands, the nearest first
 const int ISLE_LAYER = LAYERS;          // the bake's layer that holds their thickness, one level per channel
 const float ISLE_CELL = 4.0;            // side of one pixel of an island, in blocks
-// Blocks below where the void begins that a level's tops lie, and how far its deepest spike hangs below them;
-// each level lies between two layers of the sky and reaches neither.
-const float ISLE_TOP[ISLES] = float[](55.0, 165.0, 390.0);
-const float ISLE_HEIGHT[ISLES] = float[](45.0, 70.0, 130.0);
+// Blocks below where the void begins that a level's tops lie, and how far its deepest spike hangs below them.
+// All lie well below the cloud banks, which drift over them: the first two between the far banks and the veil,
+// the last between the veil and the deep sky; none reaches a layer.
+const float ISLE_TOP[ISLES] = float[](300.0, 420.0, 620.0);
+const float ISLE_HEIGHT[ISLES] = float[](75.0, 100.0, 160.0);
 const float EDGE = 96.0;                // blocks from the sides of the box over which everything fades out
 
 /** 0..1 hash of a 3D point. */

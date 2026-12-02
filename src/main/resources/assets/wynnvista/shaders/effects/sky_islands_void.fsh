@@ -28,6 +28,8 @@ const vec3 ISLE_TOP_HIGH = vec3(0.17, 0.11, 0.25);
 const vec3 ISLE_RIM = vec3(0.40, 0.23, 0.50);
 const vec3 ISLE_SIDE_HIGH = vec3(0.055, 0.038, 0.105);
 const vec3 ISLE_SIDE_LOW = vec3(0.22, 0.12, 0.32);
+const vec3 ISLE_HAZE = vec3(0.16, 0.11, 0.33);     // the violet the islands fade into with depth
+const float ISLE_FADE = 0.0014;                     // per block of depth: about a third at the nearest level, three fifths at the deepest
 
 /** Blocks along a ray to the plane `depth` blocks below where the void begins; huge for a ray that never meets it. */
 float planeDistance(vec3 dir, float depth) {
@@ -125,6 +127,8 @@ vec4 isleAt(int isle, vec3 dir, float pixelAngle) {
                 : isleTop(thick, texel, isle);
         float footprint = ISLE_CELL * -dir.y / (t * pixelAngle);
         float murk = 1.0 - exp(-MURK * depth * slant) * smoothstep(BLUR, SHARP, footprint);
+        // Far down, the void's own violet haze lies in front of them, the more the deeper they are.
+        colour = mix(colour, ISLE_HAZE, 1.0 - exp(-ISLE_FADE * depth));
         return vec4(mix(colour, MURK_COLOUR, murk), 1.0);
     }
     return vec4(0.0);
@@ -194,12 +198,12 @@ void effect() {
     float pixelAngle = length(dirY - dir);
     // The deepest first, each level of islands between the two layers of the sky it lies between.
     vec3 colour = layerAt(0, dir, dirX, dirY).rgb;
-    colour = over(colour, layerAt(1, dir, dirX, dirY));
     colour = over(colour, isleAt(2, dir, pixelAngle));
-    colour = over(colour, layerAt(2, dir, dirX, dirY));
+    colour = over(colour, layerAt(1, dir, dirX, dirY));
     colour = over(colour, isleAt(1, dir, pixelAngle));
-    colour = over(colour, layerAt(3, dir, dirX, dirY));
     colour = over(colour, isleAt(0, dir, pixelAngle));
+    colour = over(colour, layerAt(2, dir, dirX, dirY));
+    colour = over(colour, layerAt(3, dir, dirX, dirY));
     colour *= mix(DAY, 1.0, uGlow);
 
     // From inside the box the floor runs on to the horizon, and there goes into the sky with no line between them.
