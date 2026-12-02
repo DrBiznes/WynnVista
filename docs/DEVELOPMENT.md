@@ -3,6 +3,7 @@
 How WynnVista is built and tested. The player-facing page is the [README](../README.md); the design and test results of each feature are in the other files in this folder:
 
 - [World effects](WORLD_EFFECTS.md): the smoke plume and the Roots of Corruption fog
+- [Shader pack maintenance](PACK_MAINTENANCE.md): what depends on a pack or on Iris, how it breaks and how to check it
 - [Distant Horizons test notes](TESTING_DH.md), [Voxy test notes](TESTING_VOXY.md), [Iris (WynnIris) shader-pack notes](TESTING_IRIS.md)
 - [LOD visibility implementation plan](PROJECT_UPDATE_LOD_VISIBILITY.md)
 
