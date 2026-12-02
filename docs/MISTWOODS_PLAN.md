@@ -63,7 +63,7 @@ Differences from the approach above:
 In this order:
 
 1. **Light and colour.** How the mist is lit and what colour it has, by day, at sunset and at night, with and without a shader pack.
-2. **Borders and spills.** Where the mist ends and where it goes over, above all around Timasca and along the industrial district's border wall, towards the south-east border.
+2. **Borders and spills.** Where the mist ends and where it goes over, above all around Timasca and along the industrial district's border wall, towards the south-east border. Also how the mist behaves where it stands against the citadel, which is far higher than it, as the citadel's wall comes to the two low borders beside it: Hyloch's side and the industrial side.
 3. **Compatibility patches.** What is specific to the pairing of WynnVista and Wynn-Photon, on either side.
 
 Not placed in that order: the hand-over at the biome's border, which has not been judged yet; the mistfalls and the flow around the trunks, if wanted; the Fruma zone.
