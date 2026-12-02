@@ -1,8 +1,11 @@
 #version 330 core
 
 // The pixel art of the Sky Islands void, drawn once a frame: TEXELS by TEXELS texels for each of its LAYERS,
-// stacked, the deepest at the bottom. A texel is one pixel of the art, premultiplied colour and opacity. Every
-// pattern here tiles over a layer's repeat, so the effect can wrap its lookups without a seam.
+// stacked, the deepest at the bottom, and above them one more for the islands. A texel is one pixel of the art,
+// premultiplied colour and opacity. Every pattern here tiles over a layer's repeat, so the effect can wrap its
+// lookups without a seam. Nothing changes shape over time: the layers drift as a whole in the effect, and only
+// stars twinkle and shooting stars fly. A shape that changed would move the edges of its flat bands a pixel at a
+// time, which shows as pixels flicking from one colour to the next.
 
 #include "scene.glsl"
 
@@ -35,6 +38,9 @@ const float GALAXIES = 0.18;
 const int METEOR_GRID = 128;            // and for the path of a shooting star
 const float METEORS = 0.35;             // share of those paths in use
 const float METEOR_TIME = 0.0025;       // share of a cycle of the phase a shooting star takes: about 4 seconds
+const int ISLE_GRID = 64;               // pixels per side of a square that may hold one island
+const float ISLE_SHARE[ISLES] = float[](0.30, 0.38, 0.45);  // share of them that do, per layer of islands
+const float DEBRIS = 0.0035;            // share of 3-pixel squares near no island that hold a loose rock
 
 /**
  * Smooth noise over a layer, which tiles: p is the place in its repeat, 0..1, `scale` whole repeats of the noise.
@@ -85,20 +91,20 @@ vec3 deepSky(ivec2 texel, vec2 p) {
     // The gas: a swirl of noise bent by noise, only where a slower noise lets it be, in five bands.
     vec2 bend = vec2(layerFbm(p, 1.0, 0.27, 3), layerFbm(p + 0.37, 1.0, 0.61, 3)) - 0.5;
     vec2 bent = p + 0.03 * bend;
-    float swirl = layerFbm(bent, 1.0, 0.43 + uPhase, 4);
+    float swirl = layerFbm(bent, 1.0, 0.43, 4);
     float where = smoothstep(0.50, 0.64, layerFbm(p, 1.0, 0.83, 2));
     float gas = swirl * where;
     float shade = bands(gas, 0.36, 0.66, 6.0);
     if (shade > 0.0) colour = GAS[int(shade * 5.0 + 0.5) - 1];
     // Bright threads wind through the thick of it, along the ridges of a finer swirl.
-    float ridge = 1.0 - abs(2.0 * layerFbm(bent + 0.11, 2.0, 0.29 + uPhase, 3) - 1.0);
+    float ridge = 1.0 - abs(2.0 * layerFbm(bent + 0.11, 2.0, 0.29, 3) - 1.0);
     if (shade >= 0.4 && ridge > 0.93) colour = ridge > 0.97 ? GAS[4] : GAS[3];
 
     // Stars: single pixels, more of them in the gas, in three colours, a few twinkling.
     vec3 random = hash3(vec3(vec2(texel), 3.0));
     if (random.x < STARS * (0.6 + 1.4 * smoothstep(0.0, 0.5, shade))) {
         vec3 tint = random.y < 0.70 ? STAR_WHITE : random.y < 0.85 ? STAR_TEAL : STAR_PINK;
-        float twinkle = random.z < 0.3 ? 0.55 + 0.45 * sin(6.2832 * (uPhase * 400.0 + random.z * 9.0)) : 1.0;
+        float twinkle = random.z < 0.08 ? 0.8 + 0.2 * sin(6.2832 * (uPhase * 200.0 + random.z * 9.0)) : 1.0;
         colour = mix(colour, tint, (0.55 + 0.45 * fract(random.z * 7.0)) * twinkle);
     }
 
@@ -107,11 +113,10 @@ vec3 deepSky(ivec2 texel, vec2 p) {
     vec2 d = nearestPicked(texel, FLARE_GRID, FLARES, 7.0, flareRandom);
     if (d.x < 1.0e3) {
         float arm = 2.0 + floor(flareRandom.y * 4.0);
-        float pulse = 0.75 + 0.25 * sin(6.2832 * (uPhase * 120.0 + flareRandom.z * 5.0));
         vec2 a = abs(d);
         float glow = 0.0;
         if (a.x + a.y < 0.5) glow = 1.0;
-        else if (min(a.x, a.y) < 0.5 && max(a.x, a.y) <= arm * pulse) glow = 0.9 - 0.6 * max(a.x, a.y) / arm;
+        else if (min(a.x, a.y) < 0.5 && max(a.x, a.y) <= arm) glow = 0.9 - 0.6 * max(a.x, a.y) / arm;
         else if (a.x < 1.5 && a.y < 1.5) glow = 0.45;
         if (flareRandom.z < 0.25) {
             float ring = abs(length(d) - (arm + 2.0));
@@ -131,7 +136,7 @@ vec3 deepSky(ivec2 texel, vec2 p) {
         float size = 9.0 + 8.0 * galaxyRandom.z;
         float radius = length(r) / size;
         if (radius < 1.0) {
-            float arms = 0.5 + 0.5 * cos(2.0 * atan(r.y, r.x) - 9.0 * radius + uPhase * 6.2832 * 4.0);
+            float arms = 0.5 + 0.5 * cos(2.0 * atan(r.y, r.x) - 9.0 * radius);
             float light = (1.0 - radius) * (0.35 + 0.65 * arms) + 0.6 * smoothstep(0.25, 0.0, radius);
             float level = bands(light, 0.25, 0.95, 5.0);
             if (level > 0.0) colour = mix(colour, mix(vec3(0.62, 0.45, 0.88), vec3(0.97, 0.93, 1.0), level), 0.35 + 0.65 * level);
@@ -177,7 +182,7 @@ vec4 veil(vec2 p) {
  * get lighter towards the light and along the edges that face it.
  */
 vec4 banks(vec2 p, float scale, float seed, float cover, bool near) {
-    float churn = seed + 2.0 * uCloudPhase;
+    float churn = seed;
     vec2 bend = vec2(layerFbm(p, 1.0, seed + 0.21, 3), layerFbm(p + 0.29, 1.0, seed + 0.67, 3)) - 0.5;
     vec2 q = p + 0.02 * bend;
     float height = layerFbm(q, scale, churn, 3);
@@ -199,6 +204,39 @@ vec4 banks(vec2 p, float scale, float seed, float cover, bool near) {
     return vec4(FAR_BANK[int(level * 4.0)], 1.0);
 }
 
+/**
+ * How thick a layer of islands is at a pixel: 0 off any island, rising to 1 in its middle, as isleThickness()
+ * reads it. Each square of ISLE_GRID may hold an island, an oval of its own size and turn with a craggy rim; the
+ * thickest of those around wins. Loose rocks lie in the open between them.
+ */
+float isles(ivec2 texel, vec2 p, int isle) {
+    float seed = 23.0 + 7.0 * float(isle);
+    int squares = TEXELS / ISLE_GRID;
+    ivec2 square = texel / ISLE_GRID;
+    float crag = layerFbm(p, 4.0, 0.17 + 0.23 * float(isle), 3) - 0.5;
+    float best = 0.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            ivec2 other = square + ivec2(x, y);
+            ivec2 wrapped = (other + squares) % squares;
+            vec3 r = hash3(vec3(vec2(wrapped), seed));
+            if (r.x >= ISLE_SHARE[isle]) continue;
+            vec3 shape = hash3(vec3(vec2(wrapped), seed + 0.5));
+            vec2 centre = vec2(other * ISLE_GRID) + mix(vec2(float(ISLE_GRID) * 0.3), vec2(float(ISLE_GRID) * 0.7), r.yz);
+            float radius = mix(9.0, 24.0, shape.x * shape.x);
+            float turn = shape.y * 6.2832;
+            vec2 offset = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * (vec2(texel) + 0.5 - centre);
+            offset.y *= mix(1.0, 1.9, shape.z);
+            best = max(best, 1.0 - length(offset) / radius + 0.9 * crag);
+        }
+    }
+    if (best <= 0.0) {
+        ivec2 rock = texel / 3;
+        if (hash3(vec3(vec2(rock), seed + 0.9)).x < DEBRIS) return 0.3;
+    }
+    return clamp(best, 0.0, 1.0);
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     int layer = pixel.y / TEXELS;
@@ -207,5 +245,6 @@ void main() {
     if (layer == 0) fragColor = vec4(deepSky(texel, p), 1.0);
     else if (layer == 1) fragColor = veil(p);
     else if (layer == 2) fragColor = banks(p, 1.0, 0.15, 0.60, false);
-    else fragColor = banks(p, 1.0, 0.55, 0.61, true);
+    else if (layer == 3) fragColor = banks(p, 1.0, 0.55, 0.61, true);
+    else fragColor = vec4(isles(texel, p, 0), isles(texel, p, 1), isles(texel, p, 2), 1.0);
 }

@@ -33,7 +33,8 @@ class SkyIslandsVoidTest {
         assertTrue(shape.contains("const int TEXELS = " + SkyIslandsVoid.TEXELS + ";"));
         assertTrue(shape.contains("const float PERIOD = " + (int) SkyIslandsVoid.NOISE_PERIOD + ".0;"));
         assertEquals(SkyIslandsVoid.TEXELS, SkyIslandsVoid.SKY.width());
-        assertEquals(SkyIslandsVoid.TEXELS * SkyIslandsVoid.LAYERS, SkyIslandsVoid.SKY.height());
+        assertEquals(SkyIslandsVoid.TEXELS * (SkyIslandsVoid.LAYERS + 1), SkyIslandsVoid.SKY.height(), "and the islands");
+        assertTrue(shape.contains("const int ISLE_LAYER = LAYERS;"));
         assertTrue(shader.contains("uniform sampler2D uBake;"));
         assertTrue(shader.contains("texelFetch(uBake"));
         assertFalse(shader.contains("#include") || bake.contains("#include"));

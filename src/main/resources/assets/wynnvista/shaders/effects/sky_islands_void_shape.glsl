@@ -4,8 +4,11 @@
 // The void is a painted night sky seen from above: far below the floor of the box a deep layer of dark violet
 // with a nebula of banded gas, stars, flaring stars, a few spiral galaxies and now and then a shooting star; above
 // it a veil of pale gas; above that two layers of cloud banks, purple and then pink, drawn in flat bands like
-// pixel art. Each layer is a plane at its own depth, so they slide against each other as the camera moves. The
-// bake draws every layer once a frame, a texel per pixel of the art; the effect reads one texel per layer.
+// pixel art. Each layer is a plane at its own depth, so they slide against each other as the camera moves.
+// Between the layers float three levels of islands, dark against the sky: a flat top and, under it, rock that
+// narrows in steps to the spikes under its thickest parts, like the islands of the Void below Ahmsord. The bake
+// draws every layer once a frame, a texel per pixel of the art, and how thick each level of islands is in one
+// more; the effect reads the layers' texels and walks down through the islands.
 
 uniform vec3 uLevels;           // x: where the void begins, camera-relative
 uniform vec2 uAreaMin;          // the void's own box along the ground, x and z, camera-relative
@@ -23,6 +26,13 @@ const int TEXELS = 1024;                 // pixels of the art per repeat of a la
 // every TEXELS of them, which divides PERIOD, so the camera's place in PERIOD places it too.
 const float LAYER_DEPTH[LAYERS] = float[](900.0, 560.0, 260.0, 120.0);
 const float LAYER_CELL[LAYERS] = float[](8.0, 8.0, 4.0, 4.0);
+const int ISLES = 3;                    // levels of islands, the nearest first
+const int ISLE_LAYER = LAYERS;          // the bake's layer that holds their thickness, one level per channel
+const float ISLE_CELL = 4.0;            // side of one pixel of an island, in blocks
+// Blocks below where the void begins that a level's tops lie, and how far its deepest spike hangs below them;
+// each level lies between two layers of the sky and reaches neither.
+const float ISLE_TOP[ISLES] = float[](55.0, 165.0, 390.0);
+const float ISLE_HEIGHT[ISLES] = float[](45.0, 70.0, 130.0);
 const float EDGE = 96.0;                // blocks from the sides of the box over which everything fades out
 
 /** 0..1 hash of a 3D point. */

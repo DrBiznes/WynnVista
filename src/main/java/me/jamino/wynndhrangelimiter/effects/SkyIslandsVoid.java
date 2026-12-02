@@ -59,21 +59,24 @@ public final class SkyIslandsVoid implements WorldEffect {
     /** The same for the cloud banks, which drift more slowly. */
     public static final long CLOUD_CYCLE_TICKS = 4 * CYCLE_TICKS;
 
-    /** Layers of the sky (deep sky, veil, far and near banks) and pixels of the art per repeat of each, each way. */
+    /**
+     * Layers of the sky (deep sky, veil, far and near banks) and pixels of the art per repeat of each, each way.
+     * The bake holds one more layer: how thick the three levels of islands between them are.
+     */
     public static final int LAYERS = 4;
     public static final int TEXELS = 1024;
 
     /**
      * The sky's pixel art, its layers stacked, drawn once a frame so that a pixel of the screen reads one texel
-     * per layer instead of working the art out itself. Colours only, at 8 bits: 16 MB.
+     * per layer instead of working the art out itself. Colours only, at 8 bits: 20 MB.
      */
-    public static final Bake SKY = new Bake("sky_islands_void_bake.fsh", TEXELS, TEXELS * LAYERS, true);
+    public static final Bake SKY = new Bake("sky_islands_void_bake.fsh", TEXELS, TEXELS * (LAYERS + 1), true);
 
     private static final Bounds BOUNDS = new Bounds(MIN_X, ABYSS_Y, NORTH_Z, MAX_X, TOP_Y, SOUTH_Z);
 
     @Override public String id() { return ID; }
     @Override public String name() { return "Void"; }
-    @Override public String description() { return "A pixel-art night sky of nebulae, stars and cloud banks under the Sky Islands"; }
+    @Override public String description() { return "A pixel-art night sky of nebulae, stars, cloud banks and floating islands under the Sky Islands"; }
     @Override public String shader() { return "sky_islands_void.fsh"; }
     /** Half resolution would blur the edges of the art's pixels, and a pixel costs one texel per layer anyway. */
     @Override public boolean halfResolution() { return false; }

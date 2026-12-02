@@ -1,8 +1,9 @@
 #version 330 core
 
 // The void under the Sky Islands: a pixel-art night sky seen from above, painted by sky_islands_void_bake.fsh
-// in layers that lie at their own depths under the floor of the box. A pixel looks up one texel of each layer
-// where its ray would cross that layer's plane, and lays them over each other, the deepest first.
+// in layers that lie at their own depths under the floor of the box, with levels of islands between them. A pixel
+// looks up each layer where its ray would cross that layer's plane, walks down through each level of islands,
+// and lays them over each other, the deepest first.
 
 #include "scene.glsl"
 
@@ -15,26 +16,110 @@ layout(location = 1) out float fragDistance;   // terrain distance, for the half
 
 const float MURK = 0.0011;              // per block of a layer's depth and of slant past straight down, the dark it dims into
 const vec3 MURK_COLOUR = vec3(0.075, 0.052, 0.170);
-const float SHARP = 1.6;                // screen pixels per pixel of the art at which a layer is drawn whole
-const float BLUR = 0.6;                 // and at which it is lost in the murk, so it does not shimmer
+const float SHARP = 0.9;                // screen pixels per pixel of the art at which a layer is drawn whole
+const float BLUR = 0.35;                // and at which it is lost in the murk, so it does not shimmer
 const float DAY = 0.8;                  // its brightness by day, against the night
 const float HORIZON_BLEND = 0.05;       // sine of the angle below the horizon over which the floor takes the sky's colour there
+const int ISLE_STEPS = 16;              // planes an island is walked down through, from its top to its deepest spike
+// The islands, dark against the sky: a near-black top with a rim lit by the sky behind, and rock under it that
+// takes more of the sky's violet the deeper it hangs, in bands a step apart.
+const vec3 ISLE_TOP_COLOUR = vec3(0.05, 0.035, 0.09);
+const vec3 ISLE_TOP_HIGH = vec3(0.17, 0.11, 0.25);
+const vec3 ISLE_RIM = vec3(0.40, 0.23, 0.50);
+const vec3 ISLE_SIDE_HIGH = vec3(0.055, 0.038, 0.105);
+const vec3 ISLE_SIDE_LOW = vec3(0.22, 0.12, 0.32);
+
+/** Blocks along a ray to the plane `depth` blocks below where the void begins; huge for a ray that never meets it. */
+float planeDistance(vec3 dir, float depth) {
+    return (uLevels.x - depth) / min(dir.y, -1.0e-5);
+}
 
 /**
- * One layer where the ray crosses it: premultiplied colour and opacity. It dims into the murk the further the
- * view slants and the deeper the layer, and where its pixels grow too small to see it is the murk alone.
+ * The art of one layer at `coord`, in its texels within its repeat. Where a texel of the art covers several
+ * screen pixels it is drawn flat, with only the pixel on its edge blended with the next texel, so the art is
+ * sharp but its edges do not crawl as the camera moves; where it covers about one pixel it is blended evenly.
+ * `perPixel` is texels per screen pixel, each way.
  */
-vec4 layerAt(int layer, vec3 dir, float pixelAngle) {
-    float t = (uLevels.x - LAYER_DEPTH[layer]) / dir.y;
+vec4 artAt(int layer, vec2 coord, vec2 perPixel) {
+    vec2 x = coord - 0.5;
+    vec2 cell = floor(x);
+    vec2 f = clamp((x - cell - 0.5) / max(perPixel, vec2(1.0e-4)) + 0.5, 0.0, 1.0);
+    ivec2 low = ivec2(mod(cell, float(TEXELS)));
+    ivec2 high = (low + 1) % TEXELS;
+    int row = layer * TEXELS;
+    vec4 a = texelFetch(uBake, ivec2(low.x, low.y + row), 0);
+    vec4 b = texelFetch(uBake, ivec2(high.x, low.y + row), 0);
+    vec4 c = texelFetch(uBake, ivec2(low.x, high.y + row), 0);
+    vec4 d = texelFetch(uBake, ivec2(high.x, high.y + row), 0);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+/**
+ * One layer where the ray crosses it: premultiplied colour and opacity. `dirX` and `dirY` are the rays of the
+ * next pixels across and up, which say how large the art's texels are on the screen. The layer dims into the
+ * murk the further the view slants and the deeper it lies, and where its texels grow too small to see it is the
+ * murk alone.
+ */
+vec4 layerAt(int layer, vec3 dir, vec3 dirX, vec3 dirY) {
+    float depth = LAYER_DEPTH[layer];
     float cell = LAYER_CELL[layer];
-    float repeat = float(TEXELS) * cell;
-    vec2 at = mod(uNoiseOrigin + dir.xz * t - layerDrift(layer), repeat);
-    ivec2 texel = clamp(ivec2(floor(at / cell)), ivec2(0), ivec2(TEXELS - 1));
-    vec4 art = texelFetch(uBake, texel + ivec2(0, layer * TEXELS), 0);
+    float t = planeDistance(dir, depth);
+    vec2 at = dir.xz * t;
+    vec2 perPixel = max(abs(dirX.xz * planeDistance(dirX, depth) - at), abs(dirY.xz * planeDistance(dirY, depth) - at)) / cell;
+    vec2 coord = mod(uNoiseOrigin + at - layerDrift(layer), float(TEXELS) * cell) / cell;
+    vec4 art = artAt(layer, coord, perPixel);
     float slant = 1.0 / -dir.y - 1.0;
-    float footprint = cell * -dir.y / (t * pixelAngle);
-    float murk = 1.0 - exp(-MURK * LAYER_DEPTH[layer] * slant) * smoothstep(BLUR, SHARP, footprint);
+    float footprint = 1.0 / max(perPixel.x, perPixel.y);
+    float murk = 1.0 - exp(-MURK * depth * slant) * smoothstep(BLUR, SHARP, footprint);
     return vec4(mix(art.rgb, MURK_COLOUR * art.a, murk), art.a);
+}
+
+/** How thick a level of islands is at `at`, a place in blocks: 0 off any island, up to 1 in its middle. */
+float isleThickness(int isle, vec2 at, out ivec2 texel) {
+    vec2 wrapped = mod(at, float(TEXELS) * ISLE_CELL);
+    texel = clamp(ivec2(wrapped / ISLE_CELL), ivec2(0), ivec2(TEXELS - 1));
+    return texelFetch(uBake, texel + ivec2(0, ISLE_LAYER * TEXELS), 0)[isle];
+}
+
+/**
+ * The top of an island at one of its pixels: a rim lit by the sky behind, then ground that rises in terraces
+ * towards the middle, a little lighter on each, with some pixels darker like scattered blocks.
+ */
+vec3 isleTop(float thick, ivec2 texel, int isle) {
+    if (thick < 0.06) return ISLE_RIM;
+    if (thick < 0.13) return mix(ISLE_TOP_COLOUR, ISLE_RIM, 0.45);
+    float terrace = floor(min(thick, 0.99) * 5.0) / 4.0;
+    vec3 colour = mix(ISLE_TOP_COLOUR, ISLE_TOP_HIGH, terrace);
+    vec3 random = hash3(vec3(vec2(texel), 31.0 + float(isle)));
+    return colour * (random.x < 0.22 ? 0.72 : random.x > 0.93 ? 1.25 : 1.0);
+}
+
+/**
+ * A level of islands along the ray: opaque where the ray meets one, clear where it does not. The ray is walked
+ * down through ISLE_STEPS planes from the level's tops; the top plane holds all of every island, and each plane
+ * below only the parts thick enough to hang that deep, so the rock under an island narrows in steps to spikes.
+ */
+vec4 isleAt(int isle, vec3 dir, float pixelAngle) {
+    float slant = 1.0 / -dir.y - 1.0;
+    for (int i = 0; i < ISLE_STEPS; i++) {
+        float down = float(i) / float(ISLE_STEPS);
+        float depth = ISLE_TOP[isle] + ISLE_HEIGHT[isle] * down;
+        float t = planeDistance(dir, depth);
+        ivec2 texel;
+        float thick = isleThickness(isle, uNoiseOrigin + dir.xz * t, texel);
+        if (thick <= 0.0 || thick * thick < down) continue;
+        vec3 colour = i > 0 ? mix(ISLE_SIDE_HIGH, ISLE_SIDE_LOW, down) * (i % 2 == 0 ? 1.0 : 0.85)
+                : isleTop(thick, texel, isle);
+        float footprint = ISLE_CELL * -dir.y / (t * pixelAngle);
+        float murk = 1.0 - exp(-MURK * depth * slant) * smoothstep(BLUR, SHARP, footprint);
+        return vec4(mix(colour, MURK_COLOUR, murk), 1.0);
+    }
+    return vec4(0.0);
+}
+
+/** `front` laid over `colour`, both premultiplied, `colour` opaque. */
+vec3 over(vec3 colour, vec4 front) {
+    return front.rgb + colour * (1.0 - front.a);
 }
 
 /**
@@ -91,12 +176,17 @@ void effect() {
     // The void is seen where the ray reaches the floor of the box before meeting terrain.
     if (end <= span.x || floorAt <= 0.0 || floorAt > end * 1.0001 + 0.01) return;
 
-    float pixelAngle = length(viewRay(ndc + vec2(0.0, 2.0 / uViewSize.y)) - dir);
-    vec3 colour = layerAt(0, dir, pixelAngle).rgb;
-    for (int layer = 1; layer < LAYERS; layer++) {
-        vec4 over = layerAt(layer, dir, pixelAngle);
-        colour = over.rgb + colour * (1.0 - over.a);
-    }
+    vec3 dirX = viewRay(ndc + vec2(2.0 / uViewSize.x, 0.0));
+    vec3 dirY = viewRay(ndc + vec2(0.0, 2.0 / uViewSize.y));
+    float pixelAngle = length(dirY - dir);
+    // The deepest first, each level of islands between the two layers of the sky it lies between.
+    vec3 colour = layerAt(0, dir, dirX, dirY).rgb;
+    colour = over(colour, layerAt(1, dir, dirX, dirY));
+    colour = over(colour, isleAt(2, dir, pixelAngle));
+    colour = over(colour, layerAt(2, dir, dirX, dirY));
+    colour = over(colour, isleAt(1, dir, pixelAngle));
+    colour = over(colour, layerAt(3, dir, dirX, dirY));
+    colour = over(colour, isleAt(0, dir, pixelAngle));
     colour *= mix(DAY, 1.0, uGlow);
 
     // From inside the box the floor runs on to the horizon, and there goes into the sky with no line between them.
