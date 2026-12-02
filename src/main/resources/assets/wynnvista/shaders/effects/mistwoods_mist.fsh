@@ -51,9 +51,18 @@ const vec2 WIND = vec2(-3.0, 1.0);      // noise repeats the mist drifts per uPh
 const float CHURN = 12.0;               // noise repeats the billows turn over through per uPhase; a whole number
 const float TONGUES = 8.0;              // and the tongues of spilt mist change through; a whole number
 
-const vec3 MIST = vec3(0.87, 0.96, 0.88);           // pale sage, the colour the woods' own fog has in daylight
+const vec3 MIST = vec3(0.89, 0.94, 0.90);           // pale sage, the colour the woods' own fog has in daylight, a little greyer
 const float FOG_FLOOR = 0.12;           // the least brightness WynnIris gives the biome's fog
 const vec3 NIGHT_LIGHT = vec3(0.045, 0.06, 0.05);   // light of its own the mist keeps at night, times uGlow
+const float SKY_TINT = 0.5;             // share of the sky light's hue the mist takes on; it is white water
+const float SUN_SHARE_MIST = 1.0;       // of the sun or moon light that reaches the mist's lit side
+const float FORWARD_MOST = 1.5;         // the most the light seen towards the sun is raised by
+const float SKY_DEEP = 0.4;             // share of the sky's light left deep in the mist
+const float SKY_TOP = 0.8;              // and at its top: the sun, not the sky, shapes the billows
+const float SKY_ABOVE = 0.3;            // sine of the elevation of the sky the mist is lit by
+// The lit mist is rolled off towards a white below 1, so the sunlit tops keep their shape instead of clipping.
+const float KNEE = 0.65;                // brightness up to which the light is left as it is
+const float WHITE = 0.95;               // the brightness it rolls off towards
 
 /** The map at `at`, in blocks from its corner; in `past` how far outside the map that is. */
 vec4 mistMap(vec2 at, out float past) {
@@ -169,6 +178,14 @@ float sunThrough(vec3 p) {
     return 0.75 * exp(-SHADE * depth) + 0.25 * exp(-0.25 * SHADE * depth);
 }
 
+/** `lit` with its brightness rolled off above KNEE towards WHITE, keeping its hue. */
+vec3 rollOff(vec3 lit) {
+    float l = luminance(lit);
+    if (l <= KNEE) return lit;
+    float range = WHITE - KNEE;
+    return lit * (KNEE + range * (1.0 - exp(-(l - KNEE) / range))) / l;
+}
+
 /** One pixel, marched up to sceneDistance(); main() is in effect_main.glsl. */
 void effect() {
     vec2 uv = gl_FragCoord.xy / uViewSize;
@@ -196,11 +213,16 @@ void effect() {
     if (span.y <= span.x) return;
 
     // Lit by the sky from above and by the sun or moon through the mist. Towards the sun its thin edges are
-    // bright; away from it a little light comes back.
-    vec3 ambient = skyLight(uAmbient, uLightColor, max(dir.y, 0.0));
-    vec3 sky = MIST * ambient;
+    // bright; away from it a little light comes back. The mist's top faces up and is lit by the sky above it,
+    // not by the sky behind it where the pixel is: seen level or from above, that is the horizon, which at
+    // sunset is the brightest part of a pack's sky.
+    vec3 ambient = skyLight(uAmbient, uLightColor, SKY_ABOVE);
+    // The mist takes the sky's brightness and only half of its hue: a blue sky on the sage of the mist
+    // would turn it cyan.
+    vec3 sky = MIST * mix(vec3(luminance(ambient)), ambient, SKY_TINT);
     float towards = dot(dir, uLightDir);
-    vec3 sun = MIST * sunLight * min(0.6 * phase(towards, 0.55) + 0.4 * phase(towards, -0.25), 2.5);
+    vec3 sun = MIST * SUN_SHARE_MIST * sunLight
+            * min(0.6 * phase(towards, 0.55) + 0.4 * phase(towards, -0.25), FORWARD_MOST);
     vec3 night = NIGHT_LIGHT * uGlow;
     // The biome's fog as it is on the screen: the game's fog colour, which WynnIris keeps from going black.
     vec3 biomeFog = uFogColor * max(1.0, FOG_FLOOR / max(luminance(uFogColor), 1.0e-4));
@@ -275,7 +297,7 @@ void effect() {
             // between here and the sun. Deep in the mist neither is worth the samples.
             float open = exp(-here.y / AMBIENT_DEPTH);
             float direct = transmittance > 0.08 ? sunThrough(p) : 0.0;
-            lit = sky * mix(0.55, 1.1, open) + sun * direct + night;
+            lit = rollOff(sky * mix(SKY_DEEP, SKY_TOP, open) + sun * direct + night);
             lit = mix(lit, biomeFog, uBiomeFog);
         }
         if (lastIn || hereIn) {
