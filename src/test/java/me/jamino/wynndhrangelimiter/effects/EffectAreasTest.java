@@ -52,14 +52,7 @@ class EffectAreasTest {
     }
 
     @Test
-    void skyIslandsPartsHaveASwitchTheShaderReads() {
-        // The clouds of the void are left out by both styles without leaving the void out.
-        for (SkyIslandsVoid.Style style : SkyIslandsVoid.Style.values()) {
-            String source = EffectProgram.source(style.shader());
-            assertTrue(source.contains("uniform float uClouds;"), style.name());
-            assertTrue(source.contains("if (uClouds > 0.5 && abs(dir.y) > 1.0e-4)"), style.name());
-        }
-        assertTrue(new SkyIslandsVoid().options().contains(SkyIslandsVoid.CLOUDS));
+    void skyIslandsAirPartsHaveASwitchTheShaderReads() {
         // Every kind of updraft and mote is a part of its own.
         String air = EffectProgram.source(new SkyIslandsAir().shader());
         assertTrue(air.contains("uniform vec3 uShow;"));

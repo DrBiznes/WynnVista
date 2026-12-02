@@ -81,11 +81,16 @@ public interface WorldEffect {
     void upload(EffectProgram program, EffectFrame frame);
 
     /**
-     * A bake: a fragment shader under {@code assets/wynnvista/shaders/effects/} drawn over a float RGBA texture
-     * of the given size. It gets the noise texture as {@code uNoise} and the effect's own uniforms from
-     * {@link #upload}, but none of the scene's.
+     * A bake: a fragment shader under {@code assets/wynnvista/shaders/effects/} drawn over an RGBA texture of the
+     * given size, of full floats, or of 8 bits a channel with {@code colour} for one that holds only colours. It
+     * gets the noise texture as {@code uNoise} and the effect's own uniforms from {@link #upload}, but none of
+     * the scene's.
      */
-    record Bake(String shader, int width, int height) {}
+    record Bake(String shader, int width, int height, boolean colour) {
+        public Bake(String shader, int width, int height) {
+            this(shader, width, height, false);
+        }
+    }
 
     record Bounds(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         /** Blocks from a position to the box; 0 inside it. */

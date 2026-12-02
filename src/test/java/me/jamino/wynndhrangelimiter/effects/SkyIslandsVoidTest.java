@@ -19,37 +19,31 @@ class SkyIslandsVoidTest {
     private static final String OVERWORLD = "minecraft:overworld";
 
     @Test
-    void everyStyleHasAShaderBuiltOnTheSharedPlacement() {
-        for (SkyIslandsVoid.Style style : SkyIslandsVoid.Style.values()) {
-            String source = EffectProgram.source(style.shader());
-            assertTrue(source.contains("float clumpCover(vec2 p)"), style.name());
-            assertTrue(source.contains("vec4 hazeAlong(vec3 dir, float from, float to, vec3 pale, vec3 dusk)"), style.name());
-            assertTrue(source.contains("vec3 depths(vec3 dir, float t, vec3 lit)"), style.name());
-            assertFalse(source.contains("#include"), style.name());
+    void skyIsBakedInLayersTheShaderReadsOneTexelOf() {
+        SkyIslandsVoid effect = new SkyIslandsVoid();
+        String shader = EffectProgram.source(effect.shader());
+        String bake = EffectProgram.source(SkyIslandsVoid.SKY.shader());
+        assertEquals(SkyIslandsVoid.SKY, effect.bake());
+        assertFalse(effect.halfResolution(), "the art's pixels stay sharp");
+        assertTrue(effect.options().isEmpty());
+        // The bake and the shader agree on the layout: every layer stacked, a texel per pixel of the art.
+        String shape = EffectProgram.source("sky_islands_void_shape.glsl");
+        assertTrue(shader.contains(shape) && bake.contains(shape));
+        assertTrue(shape.contains("const int LAYERS = " + SkyIslandsVoid.LAYERS + ";"));
+        assertTrue(shape.contains("const int TEXELS = " + SkyIslandsVoid.TEXELS + ";"));
+        assertTrue(shape.contains("const float PERIOD = " + (int) SkyIslandsVoid.NOISE_PERIOD + ".0;"));
+        assertEquals(SkyIslandsVoid.TEXELS, SkyIslandsVoid.SKY.width());
+        assertEquals(SkyIslandsVoid.TEXELS * SkyIslandsVoid.LAYERS, SkyIslandsVoid.SKY.height());
+        assertTrue(shader.contains("uniform sampler2D uBake;"));
+        assertTrue(shader.contains("texelFetch(uBake"));
+        assertFalse(shader.contains("#include") || bake.contains("#include"));
+        // Each layer repeats within one repeat of the camera's wrapped place, so it has no seam.
+        String cells = shape.substring(shape.indexOf("LAYER_CELL[LAYERS] = float[]("));
+        cells = cells.substring(cells.indexOf('(') + 1, cells.indexOf(')'));
+        for (String cell : cells.split(",")) {
+            double repeat = SkyIslandsVoid.TEXELS * Double.parseDouble(cell.trim());
+            assertEquals(0, SkyIslandsVoid.NOISE_PERIOD % repeat, cell);
         }
-        String blocky = EffectProgram.source(SkyIslandsVoid.Style.BLOCKY.shader());
-        assertTrue(blocky.contains("void cloudSea(vec3 dir, float from, float to, vec3 lit)"));
-        String realistic = EffectProgram.source(SkyIslandsVoid.Style.REALISTIC.shader());
-        assertTrue(realistic.contains("void clouds(vec3 dir, float from, float to, vec3 lit)"));
-    }
-
-    @Test
-    void blockyCoverIsBakedOnTheLatticesTheStyleWalks() {
-        String bake = EffectProgram.source(SkyIslandsVoid.COVER.shader());
-        String blocky = EffectProgram.source(SkyIslandsVoid.Style.BLOCKY.shader());
-        // One texel per column: the bake reads the noise where the style would have read it.
-        String lattice = EffectProgram.source("sky_islands_void_lattice.glsl");
-        assertTrue(bake.contains(lattice) && blocky.contains(lattice));
-        assertTrue(bake.contains("float clumpCoverSteady(vec2 p)"));
-        assertTrue(lattice.contains("const float PUFF = 8.0;"));
-        assertEquals(SkyIslandsVoid.NOISE_PERIOD, SkyIslandsVoid.COLUMNS * 8.0);
-        assertEquals(SkyIslandsVoid.COLUMNS, SkyIslandsVoid.COVER.width());
-        assertEquals(SkyIslandsVoid.COLUMNS, SkyIslandsVoid.COVER.height());
-        assertFalse(bake.contains("#include"));
-        // The style reads the bake instead of the noise.
-        assertTrue(blocky.contains("uniform sampler2D uBake;"));
-        assertFalse(blocky.substring(blocky.indexOf("bool puffAt(")).contains("clumpCoverSteady("));
-        assertFalse(EffectProgram.source(SkyIslandsVoid.Style.REALISTIC.shader()).contains("uBake"));
     }
 
     @Test
@@ -119,11 +113,6 @@ class SkyIslandsVoidTest {
         assertTrue(effect.inRange(1300, 150, SkyIslandsVoid.NORTH_Z - 600), "from Molten Heights");
         assertFalse(effect.inRange(SkyIslandsVoid.MIN_X - 650, 150, -4600));
         assertFalse(effect.inRange(SkyIslandsVoid.MIN_X - 500, 150, SkyIslandsVoid.NORTH_Z - 500), "measured to the corner");
-        // The clouds show from as far as the shaders draw them.
-        for (SkyIslandsVoid.Style style : SkyIslandsVoid.Style.values()) {
-            assertTrue(EffectProgram.source(style.shader()).contains("const float CELLS_FAR = 520.0;"), style.name());
-        }
-        assertTrue(SkyIslandsVoid.REACH > 520);
     }
 
     private static int texel(BufferedImage map, int x, int z) {
@@ -131,13 +120,10 @@ class SkyIslandsVoidTest {
     }
 
     @Test
-    void boxCoversTheVoidFromTheAbyssToTheTopOfTheHaze() {
+    void boxHoldsTheFloorUnderTheWorld() {
         WorldEffect.Bounds box = new SkyIslandsVoid().bounds();
         assertEquals(SkyIslandsVoid.ABYSS_Y, box.minY(), "the abyss is the floor of the box");
-        // The 16 blocks above CLOUD_Y that cloud can reach, and eight times the haze's 8 blocks over its level.
-        assertTrue(box.maxY() >= SkyIslandsVoid.CLOUD_Y + 4 * 4 && box.maxY() >= SkyIslandsVoid.CLOUD_Y + 4 + 8 * 8);
-        assertTrue(box.maxY() < 100, "the islands above are not part of it: looking up from them culls it");
-        assertTrue(SkyIslandsVoid.ABYSS_Y < 0 && SkyIslandsVoid.CLOUD_Y > 0, "the world's lowest blocks are at y 0");
+        assertTrue(SkyIslandsVoid.ABYSS_Y < 0 && box.maxY() <= 1, "below the world's lowest blocks and spikes");
         // The corners of the Sky Islands the effect was asked for.
         assertTrue(box.minX() <= 776 && box.maxX() >= 1468 && box.minZ() <= -4928 && box.maxZ() >= -4427);
         // The void is larger than the terrain map on every side.
@@ -160,9 +146,7 @@ class SkyIslandsVoidTest {
         // It comes in evenly over the same blocks as the fade at the sides.
         assertEquals(0.5f, SkyIslandsVoid.skirt(SkyIslandsVoid.MIN_X + SkyIslandsVoid.EDGE / 2, -4600), 1e-6);
         assertEquals(1f, SkyIslandsVoid.skirt(1300, SkyIslandsVoid.SOUTH_Z - SkyIslandsVoid.EDGE));
-        for (SkyIslandsVoid.Style style : SkyIslandsVoid.Style.values()) {
-            assertTrue(EffectProgram.source(style.shader()).contains("const float EDGE = 96.0;"), style.name());
-        }
+        assertTrue(EffectProgram.source(effect.shader()).contains("const float EDGE = 96.0;"));
         // From inside, the view reaches out to the horizon, at the same heights, and the box itself stays put:
         // the fog table covers the box, and a table thousands of blocks wide would blur the fog of other effects.
         WorldEffect.Bounds view = effect.viewBounds(1306, 40, -4592);
@@ -193,7 +177,7 @@ class SkyIslandsVoidTest {
         assertTrue(SkyIslandsVoid.wrap(-0.5) >= 0 && SkyIslandsVoid.wrap(-0.5) < SkyIslandsVoid.NOISE_PERIOD);
         assertEquals(SkyIslandsVoid.phase(0, 0.5f), SkyIslandsVoid.phase(SkyIslandsVoid.CYCLE_TICKS, 0.5f), 1e-7);
         assertEquals(SkyIslandsVoid.cloudPhase(0, 0.5f), SkyIslandsVoid.cloudPhase(SkyIslandsVoid.CLOUD_CYCLE_TICKS, 0.5f), 1e-7);
-        // The cloud is the slower of the two.
+        // The cloud banks are the slower of the two.
         assertTrue(SkyIslandsVoid.cloudPhase(1000, 0) < SkyIslandsVoid.phase(1000, 0));
         for (long time = -40000; time < 40000; time += 777) {
             float phase = SkyIslandsVoid.phase(time, 0);

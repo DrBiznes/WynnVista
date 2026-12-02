@@ -182,6 +182,7 @@ public final class WorldEffects {
         int texture;
         int width;
         int height;
+        boolean colour;
     }
 
     /** Called once the world image is complete. The matrices are the ones vanilla terrain was drawn with. */
@@ -899,8 +900,9 @@ public final class WorldEffects {
         EffectProgram program = program(effect, bake.shader());
         if (program == null) return;
         Baked baked = BAKED.computeIfAbsent(effect.id(), id -> new Baked());
-        if (baked.framebuffer == 0 || baked.width != bake.width() || baked.height != bake.height()) {
-            createBake(baked, bake.width(), bake.height());
+        if (baked.framebuffer == 0 || baked.width != bake.width() || baked.height != bake.height()
+                || baked.colour != bake.colour()) {
+            createBake(baked, bake.width(), bake.height(), bake.colour());
         }
         GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, baked.framebuffer);
         GL11C.glViewport(0, 0, bake.width(), bake.height());
@@ -911,7 +913,7 @@ public final class WorldEffects {
         EffectProfile.mark(effect.id() + " bake");
     }
 
-    private static void createBake(Baked baked, int width, int height) {
+    private static void createBake(Baked baked, int width, int height, boolean colour) {
         if (baked.framebuffer == 0) {
             baked.framebuffer = GL30C.glGenFramebuffers();
             baked.texture = GL11C.glGenTextures();
@@ -920,9 +922,9 @@ public final class WorldEffects {
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, baked.texture);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
         resetUnpack();
-        // Full floats: the shader then reads exactly what the bake worked out.
-        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA32F, width, height, 0, GL11C.GL_RGBA,
-                GL11C.GL_FLOAT, (ByteBuffer) null);
+        // Full floats: the shader then reads exactly what the bake worked out. Colours need no more than 8 bits.
+        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, colour ? GL11C.GL_RGBA8 : GL30C.GL_RGBA32F, width, height, 0,
+                GL11C.GL_RGBA, colour ? GL11C.GL_UNSIGNED_BYTE : GL11C.GL_FLOAT, (ByteBuffer) null);
         GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, baked.framebuffer);
         GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
                 baked.texture, 0);
@@ -931,6 +933,7 @@ public final class WorldEffects {
         }
         baked.width = width;
         baked.height = height;
+        baked.colour = colour;
     }
 
     /**
