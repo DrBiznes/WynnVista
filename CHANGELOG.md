@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+- WynnIris: world effects such as the Mount Wynn smoke plume no longer show through the Mist Woods fog. They take on the fog as the terrain around them does, and are not drawn at all where the fog hides everything.
+
 ## 2.2.5
 
 **Fixed**
