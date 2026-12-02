@@ -9,8 +9,8 @@ Date: 2026-12-01. What in the world effects depends on a shader pack or on Iris,
 | 1 | No shader pack (vanilla, DH, Voxy) | Always works. Checked every release. |
 | 1 | The generic layer: everything that needs no knowledge of a pack | Always works, with any pack. Checked every release. |
 | 1 | Wynn-Photon | Everything works. Checked every release, against the Wynn-Photon version that release names. |
-| 2 | BSL and Complementary: their clouds in front of effects, their fog on effects, and how strongly their water reflects effects | Kept working. Checked when the pack or Iris updates, and repaired when broken. |
-| 3 | Stock Photon's cloud edges | Best effort. Not repaired: Wynn-Photon is the answer. |
+| 2 | BSL and Complementary: their clouds in front of effects, and their fog on effects | Kept working. Checked when the pack or Iris updates, and repaired when broken. |
+| 3 | Per-pack extras: the strength of water reflections by pack, stock Photon's cloud edges | Best effort. When one breaks it falls back to the generic behaviour and is not repaired. |
 
 Nothing new is added to tier 2 or 3: no further packs, no further per-pack features. A new need is met in the generic layer or in Wynn-Photon, where both sides are ours.
 
@@ -32,7 +32,7 @@ Nothing new is added to tier 2 or 3: no further packs, no further per-pack featu
 | Complementary fog formula | 2 | yes | the `ATM_FOG_*`, `ATMOSPHERIC_FOG*`, `BORDER_FOG*` options | `FogModels.Complementary` |
 | Reading a pack's name and options | 1 and 2 | | Iris `getCurrentPack()`, `ShaderPack.getShaderPackOptions()`, `OptionValues`, `OptionSet` | `IrisPackOptions.current` |
 | Reading a pack's colour buffers | 1 and 2 | | Iris private field `IrisRenderingPipeline.renderTargets`, `RenderTarget.getMainTexture()` | `IrisPackOptions.colorTexture` |
-| Reflection strength by pack | 1 and 2 | yes | `WATER_REFLECT_QUALITY`, `FRESNEL_MULTIPLIER`, `REFLECTION`, `ENVIRONMENT_REFLECTIONS`, `SKY_REFLECTIONS` | `PackWater` |
+| Reflection strength by pack | 3 | yes | `WATER_REFLECT_QUALITY`, `FRESNEL_MULTIPLIER`, `REFLECTION`, `ENVIRONMENT_REFLECTIONS`, `SKY_REFLECTIONS` | `PackWater` |
 | Stock Photon's cloud distance | 3 | yes | `colortex12.x`, unsound at cloud edges and beside terrain | `PackClouds.PHOTON` |
 
 ### The Complementary mixin
@@ -50,9 +50,9 @@ It stays, as part of tier 2, for as long as Complementary's clouds are kept.
 
 ### Reflections in water and glass
 
-The reflection pass is generic: water is found from two depth buffers, not from anything a pack marks, so it works with every pack and is tier 1. Glass walls and portals are left out on purpose (only a level surface counts); a glass floor is taken for water.
+The reflection pass is generic: water is found from two depth buffers, not from anything a pack marks, so it works with every pack and is tier 1. Every pack keeps it, recognised or not. Glass walls and portals are left out on purpose (only a level surface counts); a glass floor is taken for water.
 
-The only per-pack part is `PackWater`: three curves of how strongly water reflects, and whether the pack's reflections are switched on. It is kept working for every recognised pack: tier 1 for Photon and Wynn-Photon, tier 2 for BSL and Complementary. If a pack renames those options the result is a reflection a little too strong or too weak, or one drawn while the pack's own are off. An unrecognised pack gets `PackWater.PHYSICAL`, and so does a recognised one until its curve is repaired.
+The only per-pack part is `PackWater`: three curves of how strongly water reflects, and whether the pack's reflections are switched on. That is tier 3. If a pack renames those options the result is a reflection a little too strong or too weak, or one drawn while the pack's own are off. The fallback is `PackWater.PHYSICAL`, which is what an unrecognised pack already gets.
 
 ## How things break
 
@@ -80,7 +80,6 @@ Two kinds of breakage, and only one of them announces itself.
 | An option used for recognition renamed | The log says `fog: unrecognised pack, measured` with that pack running; clouds are not read |
 | A fog option renamed | Its default is assumed: the effect is fogged as if the setting had not been changed |
 | Fog formula changed | The effect is clearer or hazier than the mountain it stands on |
-| A reflection option renamed, or the water's curve changed | The plume's reflection is brighter or fainter than the mountain's beside it, or is there while the pack's own reflections are off |
 
 Packs are recognised by option names (`FogModels.forPack`), with the pack's name as a second chance for Photon and BSL:
 
@@ -139,7 +138,7 @@ python scripts/lod_fixture.py --backend voxy run --masking --override MAIN \
 
 The log should say `under WynnIris' biome fog` or `none drawn: all 2 are in WynnIris' biome fog`, and the frame is one flat colour with no plume in it. The biome stays in the fixture's save afterwards: stand at `-183 150 -1340` for a view outside it.
 
-**5. Reflections, by eye.** The main view has water in front of Mount Wynn. The plume's reflection should be about as strong as the mountain's and the sky's beside it, and the log line should end in `mirrored in vanilla and LOD water`. Then switch the pack's reflections off (a `<pack name>.txt` of `OPTION=value` lines beside the pack: `WATER_REFLECT_QUALITY=-1` for Complementary, `REFLECTION=0` for BSL, `ENVIRONMENT_REFLECTIONS=false` and `SKY_REFLECTIONS=false` for Photon): the plume's reflection should be gone and the log line should no longer say `mirrored`.
+**5. Reflections, by eye.** The main view has water in front of Mount Wynn. With any pack the log line should end in `mirrored in vanilla and LOD water` and the plume should be mirrored in that water. Only that it is there is checked, not how strong it is: the strength by pack is tier 3.
 
 **6. Edges** (Wynn-Photon only): the flicker runs under "Effect edges under a shader pack" in WORLD_EFFECTS.md.
 
@@ -150,6 +149,5 @@ Record the pack version and date of each check in the Results section of WORLD_E
 - **Tier 1:** fix it before the release.
 - **Tier 2, clouds:** find where the pack now keeps its cloud distance (Iris writes the pack's transformed shaders to `run-voxy/patched_shaders/` in a fixture run; `--dump-clouds` with `--burst` saves the buffers the reader sees), then change the buffer index in `PackClouds.Kind` and the decoding in `pack_clouds.fsh`. If the pack no longer stores a distance anywhere, that pack's clouds are dropped: return null from its `clouds()` in `FogModels`, and say so in the changelog.
 - **Tier 2, fog:** read the pack's fog file named in the Sources table of WORLD_EFFECTS.md, change the record in `FogModels` and its numbers in `FogModelsTest`. If the formula has become too involved to write out, make that pack's model return `measured()` true so the probe takes over; its clouds are still read.
-- **Tier 2, reflections:** read how the pack's water program weighs its reflection (`gbuffers_water` in BSL and Complementary) and which option switches it off, and change that pack's branch in `PackWater.forPack` and its numbers in `PackWaterTest`.
-- **Tier 3:** leave it. Stock Photon's cloud edges are what Wynn-Photon's own distance fixes.
+- **Tier 3:** remove the pack's branch from `PackWater.forPack` so that it gets `PHYSICAL`. Do not repair.
 - **Recognition:** if a pack renamed the options it is recognised by, add the new names to the two places that recognise it, `FogModels.forPack` and `PackWater.forPack`. They must agree.
