@@ -84,7 +84,8 @@ class MistwoodsMistTest {
     void mapMatchesTheBoxItIsPlacedOn() throws IOException {
         BufferedImage map = map();
         assertEquals(MistwoodsMist.MAP_SIZE_X, map.getWidth());
-        assertEquals(MistwoodsMist.MAP_SIZE_Z, map.getHeight());
+        // Two tiles, the pools' under the mist's.
+        assertEquals(2 * MistwoodsMist.MAP_SIZE_Z, map.getHeight());
         assertEquals(0, Math.floorMod(MistwoodsMist.MAP_MIN_X, 16));
         assertEquals(0, Math.floorMod(MistwoodsMist.MAP_MIN_Z, 16));
         // Aldwell is in the woods; Fort Tericen, on Hyloch's side, is not.
@@ -151,41 +152,104 @@ class MistwoodsMistTest {
             assertTrue(outline(map, behind[i], -560) < outline(map, behind[i - 1], -560));
         }
         assertTrue(top(map, behind[0], -560) < top(map, -1634, -560), "lower than at the wall");
-        // Beside the citadel nothing goes over the wall: the mistfall there is a later step.
-        assertEquals(0, spilt(map, -1645, -620));
-        assertEquals(0, outline(map, -1645, -620));
-        // Hyloch stands higher than its wall: the mist piles up against it and none goes over, nor through
-        // the castle north of Aldwell, nor over the open bank between that castle and the towers beside the
-        // citadel. It does go through the gap between those towers, into Highlands Gate, a stretch placed
-        // by hand.
-        assertEquals(0, spilt(map, -1210, -945));
-        assertEquals(0, spilt(map, -1300, -890));
+        // That stretch, the high wall from z -572 south to the bend, is the industrial wall's mistfall: the
+        // mist stands up to 7 blocks over the wall there, 3 more than over other walls. North of it, beside the citadel, is Timasca's main gate,
+        // which stays clear: nothing goes over.
+        assertTrue(top(map, -1634, -545) >= 87, "over the wall " + top(map, -1634, -545));
+        assertTrue(outline(map, -1645, -545) > 200);
+        for (int z = -630; z <= -590; z += 10) {
+            assertTrue(outline(map, -1645, z) <= 1, "at z " + z);
+            assertTrue(outline(map, -1660, z) <= 1, "at z " + z);
+        }
+        // Hyloch stands higher than its wall: the mist piles up against it and none goes over by itself, nor
+        // through the castle north of Aldwell. It does go over at three stretches placed by hand, Hyloch's
+        // mistfalls: through the gate between the towers beside the citadel, into Highlands Gate; over the
+        // bank east of those towers; and over the wall east of the castle, down to ground 10 blocks lower.
         assertEquals(0, outline(map, -1300, -890));
-        assertEquals(0, outline(map, -1350, -875));
+        assertEquals(0, outline(map, -1250, -960));
+        assertTrue(spilt(map, -1350, -868) > 0 && outline(map, -1350, -868) > 150);
+        assertTrue(outline(map, -1350, -880) > 0 && outline(map, -1350, -880) < outline(map, -1350, -868));
+        assertTrue(spilt(map, -1200, -940) > 0 && outline(map, -1200, -940) > 150);
+        assertTrue(outline(map, -1200, -965) > 0 && outline(map, -1200, -965) < outline(map, -1200, -940));
+        assertTrue(top(map, -1200, -965) < top(map, -1200, -940) - 8, "it comes down behind the wall");
         assertTrue(spilt(map, -1398, -860) > 0 && outline(map, -1398, -860) > 150);
         assertTrue(outline(map, -1398, -885) < outline(map, -1398, -860));
-        assertTrue(top(map, -1398, -885) < top(map, -1398, -856) - 15, "it comes down past the gap");
+        assertTrue(top(map, -1398, -885) < top(map, -1398, -856) - 15, "it comes down past the gate");
         String source = EffectProgram.source(new MistwoodsMist().shader());
         assertTrue(source.contains("float past = clamp((map.g - CALM_SHARE) / (1.0 - CALM_SHARE), 0.0, 1.0);"));
         assertTrue(source.contains("float spilt = smoothstep(0.0, 0.08, past);"));
         assertTrue(source.contains("const float CALM_SHARE = 0.25;"));
+        // Spilt mist is strands that run the way the map's green rises, by a whole number of noise repeats.
+        assertTrue(source.contains("const float RUN = 16.0;"));
+        assertTrue(source.contains("- sign(runs) * RUN * uPhase;"));
+    }
+
+    @Test
+    void gatesMistfallFansOutBehindTheTowers() throws IOException {
+        BufferedImage map = map();
+        // Between the towers, which are some 30 blocks deep, it is as wide as the gate: none beside it.
+        assertTrue(outline(map, -1398, -868) > 120);
+        assertTrue(outline(map, -1380, -862) < 25);
+        assertEquals(0, outline(map, -1425, -868));
+        // Behind them it is wider than the gate, on both sides, and thinner there than in its middle.
+        assertTrue(outline(map, -1380, -900) > 0 && outline(map, -1420, -900) > 0);
+        assertTrue(outline(map, -1380, -900) < outline(map, -1398, -900));
+        assertTrue(outline(map, -1420, -900) < outline(map, -1398, -900));
+        // It ends: it does not run on down the road as a chute.
+        assertEquals(0, outline(map, -1398, -960));
+        assertEquals(0, outline(map, -1440, -930));
+    }
+
+    @Test
+    void mistpoolsLieOnTheGroundPastTheBorders() throws IOException {
+        BufferedImage map = map();
+        // At the foot of the gate's mistfall, on the road, and on past the end of the fall; less further off.
+        assertEquals(255, pool(map, -1398, -885));
+        assertTrue(pool(map, -1398, -960) > 0 && pool(map, -1398, -960) < 100);
+        // At the foot of Hyloch's other two mistfalls, and on past their ends.
+        assertEquals(255, pool(map, -1350, -868));
+        assertTrue(pool(map, -1350, -900) > 100);
+        assertTrue(pool(map, -1200, -990) > 100);
+        assertEquals(0, pool(map, -1200, -1010));
+        // Hardly any in Timasca, which is built up to the wall: none at its main gate, none far behind the
+        // mistfall.
+        for (int z = -640; z <= -580; z += 10) {
+            for (int x = -1720; x <= -1640; x += 10) assertEquals(0, pool(map, x, z), x + " " + z);
+        }
+        assertEquals(0, pool(map, -1700, -545));
+        // None inside the woods, none far from where mist comes over.
+        assertEquals(0, pool(map, -1305, -686));
+        assertEquals(0, pool(map, -1605, -560));
+        assertEquals(0, pool(map, -1231, -1033));
+        // Where there is a pool the tile holds the ground it lies on, nowhere below the effect's box: the
+        // road at the gate is at about y 65.
+        assertTrue(Math.abs(ground(map, -1398, -885) - 66) <= 2, "at the gate " + ground(map, -1398, -885));
+        for (int z = MistwoodsMist.MAP_MIN_Z; z < MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z; z++) {
+            for (int x = MistwoodsMist.MAP_MIN_X; x < MistwoodsMist.MAP_MIN_X + MistwoodsMist.MAP_SIZE_X; x++) {
+                if (pool(map, x, z) > 0) assertTrue(ground(map, x, z) >= MistwoodsMist.FLOOR_Y, x + " " + z);
+            }
+        }
+        String source = EffectProgram.source(new MistwoodsMist().shader());
+        assertTrue(source.contains("return textureLod(uTerrainMap, inside / vec2(uMap.z, 2.0 * uMap.w), 0.0);"));
+        assertTrue(source.contains("texelFetch(uTerrainMap, ivec2(column) + ivec2(0, int(uMap.w)), 0).rg;"));
+        assertTrue(source.contains("const float POOL_DRIFT = 8.0;"));
     }
 
     @Test
     void spiltMistHasNoSideAndClearAirKnowsHowFarTheMistIs() throws IOException {
         BufferedImage map = map();
-        // The mist that goes between the two towers beside the citadel is densest in the middle of the gap
-        // and all but gone at its sides, where it used to end in a cut at half its density.
+        // The mist that goes between the two towers beside the citadel is densest in the middle of the gate
+        // and thin at its sides, where it used to end in a cut at half its density.
         int middle = outline(map, -1398, -868);
         assertTrue(middle > 120, "middle " + middle);
-        assertTrue(outline(map, -1402, -868) > 0 && outline(map, -1402, -868) < middle * 2 / 3, "thinner at its west side");
-        assertTrue(outline(map, -1393, -868) > 0 && outline(map, -1393, -868) < middle * 2 / 3, "thinner at its east side");
-        assertTrue(outline(map, -1408, -868) < 25);
+        assertTrue(outline(map, -1406, -868) > 0 && outline(map, -1406, -868) < middle / 2, "thinner at its west side");
+        assertTrue(outline(map, -1391, -868) > 0 && outline(map, -1391, -868) < middle / 2, "thinner at its east side");
+        assertTrue(outline(map, -1410, -862) < 25);
         // A column outside the mist holds its distance from it in half blocks, rounded down and never more
         // than is true; a column in the mist holds 0. The shader's step through clear air is built on it.
         assertEquals(0, clear(map, -1398, -868));
         assertEquals(0, clear(map, -1305, -686));
-        for (int[] at : new int[][] {{-1300, -890}, {-1231, -1033}, {-1700, -620}, {-1210, -945}}) {
+        for (int[] at : new int[][] {{-1290, -910}, {-1231, -1033}, {-1700, -620}, {-1250, -960}}) {
             int stored = clear(map, at[0], at[1]);
             assertTrue(stored > 0, at[0] + " " + at[1]);
             double nearest = Double.MAX_VALUE;
@@ -303,6 +367,16 @@ class MistwoodsMistTest {
     /** How far past a wall the column's mist has spilt, 0 inside the woods. */
     private static int spilt(BufferedImage map, int x, int z) {
         return Math.max(green(map, x, z) - 64, 0);
+    }
+
+    /** The second tile's green: how much of a mistpool lies on a block column. */
+    private static int pool(BufferedImage map, int x, int z) {
+        return map.getRGB(x - MistwoodsMist.MAP_MIN_X, z - MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z) >> 8 & 0xFF;
+    }
+
+    /** The second tile's red: the height of the ground a mistpool lies on. */
+    private static int ground(BufferedImage map, int x, int z) {
+        return map.getRGB(x - MistwoodsMist.MAP_MIN_X, z - MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z) >> 16 & 0xFF;
     }
 
     /** Alpha: the mist's outline, 255 where there is all of it. */

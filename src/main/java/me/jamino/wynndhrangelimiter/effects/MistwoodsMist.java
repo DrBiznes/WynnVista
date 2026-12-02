@@ -25,9 +25,11 @@ public final class MistwoodsMist implements WorldEffect {
      * The woods lie in a basin with its floor at about y 50. Their lower canopy ends at about y 100 and the
      * crowns of the giant trees reach from about y 128 to y 215. The map's top is at {@link #TOP_Y} over the
      * middle of the woods, in those crowns, and the billows stand up to {@link #RISE} blocks above it.
+     * {@link #FLOOR_Y} is below the woods' floor and below the ground of Timasca behind the industrial wall,
+     * at about y 33, where mistpools lie.
      */
     public static final double TOP_Y = 165;
-    public static final double FLOOR_Y = 36;
+    public static final double FLOOR_Y = 28;
     public static final double RISE = 24;
 
     /** Blocks from the box, along the ground, beyond which the mist is not drawn. */

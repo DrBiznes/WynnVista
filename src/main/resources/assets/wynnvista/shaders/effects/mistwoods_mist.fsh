@@ -7,12 +7,16 @@
 // it goes over them and sinks to the ground behind. The billows are noise that moves the top, lit by the sun
 // through the mist, so the hollows between them are in shade.
 //
+// Past the borders, around where mist has come over a wall, mistpools lie on the ground: mist under a block
+// deep. The march cannot draw that: it is shaded on the terrain the pixel shows, from the ground's height in
+// the map's second tile.
+//
 // Inside the woods the game fogs the view itself, with the biome's fog; as that comes on, this goes out.
 
 #include "scene.glsl"
 
-uniform sampler2D uTerrainMap;  // r: height of the mist's top, g: up to CALM_SHARE how near a wall is, above it how far past the wall spilt mist is, b: outside the mist, how far off it is, in half blocks, a: the mist's outline
-uniform vec4 uMap;              // xy: the map's corner, camera-relative, zw: its size in blocks
+uniform sampler2D uTerrainMap;  // two tiles, the second under the first. First: r: height of the mist's top, g: up to CALM_SHARE how near a wall is, above it how far past the wall spilt mist is, b: outside the mist, how far off it is, in half blocks, a: the mist's outline. Second: r: height of the ground, g: how much of a mistpool lies on it
+uniform vec4 uMap;              // xy: the map's corner, camera-relative, zw: the size of one tile in blocks
 uniform float uCameraY;
 uniform vec2 uNoiseOrigin;      // the camera's place within one repeat of the noise pattern, in blocks
 uniform float uPhase;           // 0..1 over the time after which the moving patterns repeat
@@ -26,7 +30,7 @@ layout(location = 0) out vec4 fragColor;       // premultiplied colour and opaci
 layout(location = 1) out float fragDistance;   // terrain distance, for the half-resolution path
 
 const float TOP = 165.0;                // the map's highest top
-const float FLOOR = 36.0;               // below the lowest ground of the woods
+const float FLOOR = 28.0;               // below the lowest ground of the woods and of Timasca behind the wall, where mistpools lie
 const float RISE = 24.0;                // the most the billows stand above the map's top
 const float SWELL = 8.0;                // blocks the top heaves up and down by, in swells of some 128 blocks
 const float BILLOW = 15.0;              // blocks the billows stand out of it, 30 to 60 blocks across
@@ -37,8 +41,10 @@ const float FUZZ = 10.0;                // blocks above the surface at which its
 const float CALM_SHARE = 0.25;          // of the map's green: up to it, how near a wall is; the rest, how far past it
 const float SPILL_BILLOW = 0.3;         // share of the billows left in mist at a wall and in mist that has spilt over one
 const float SPILL_GAP = 16.0;           // blocks the top of spilt mist is lowered by between its tongues
-const float SPILL_VEIL = 0.5;           // share of spilt mist that is missing between its tongues
+const float SPILL_VEIL = 0.85;          // share of spilt mist that is missing between its tongues
 const float SPILL_DENSE = 3.0;          // times the body's density that spilt mist has
+const float STRAND = 9.0;               // blocks from one strand of spilt mist to the next, across the way it runs
+const float STRAND_LONG = 6.0;          // times as long as that a strand is
 const float FALL_GRAIN = 0.08;          // noise repeats from a wall to the far end of the mist spilt over it
 const float EXTINCTION = 0.075;         // per block of full mist
 const float SHADE = 0.032;              // the same for the sun's light on its way through the mist
@@ -55,6 +61,15 @@ const vec2 WIND = vec2(-3.0, 1.0);      // noise repeats the mist drifts per uPh
 const float CHURN = 12.0;               // noise repeats the billows turn over through per uPhase; a whole number
 const float TONGUES = 8.0;              // and the tongues of spilt mist change through; a whole number
 const float POUR = 19.0;                // and those tongues run away from the wall through: 1.5 blocks a second; a whole number
+const float RUN = 16.0;                 // noise repeats the strands of spilt mist run through per uPhase: 2.7 blocks a second; a whole number
+
+const float POOL_DEEP = 0.9;            // blocks a mistpool is deep
+const float POOL_EXTINCTION = 0.7;      // per block of it at the ground: thin seen from above, a veil seen along the ground
+const float POOL_MOST = 0.7;            // the most of the ground it hides
+const float POOL_BACK = 12.0;           // blocks of the ray before the terrain over which it is looked for
+const int POOL_SAMPLES = 6;             // at this many points
+const float POOL_FAR = 260.0;           // blocks from the camera at which it begins to go out: it is a thing seen from near
+const float POOL_DRIFT = 8.0;           // noise repeats its wisps change through per uPhase; a whole number
 
 const vec3 MIST = vec3(0.89, 0.94, 0.90);           // pale sage, the colour the woods' own fog has in daylight, a little greyer
 const float FOG_FLOOR = 0.12;           // the least brightness WynnIris gives the biome's fog
@@ -76,7 +91,7 @@ const float WHITE = 0.95;               // the brightness it rolls off towards
 vec4 mistMap(vec2 at, out float past) {
     vec2 inside = clamp(at, vec2(0.5), uMap.zw - 0.5);
     past = length(at - inside);
-    return textureLod(uTerrainMap, inside / uMap.zw, 0.0);
+    return textureLod(uTerrainMap, inside / vec2(uMap.z, 2.0 * uMap.w), 0.0);
 }
 
 /** Noise that is 0 along creases and rises to rounded tops between them: the shape of a cloud's billows. */
@@ -130,6 +145,19 @@ vec3 mist(vec3 p, int detail) {
     // curtain.
     float tongue = noise(vec3(place * 4.0, 0.67 + TONGUES * uPhase))
             * (0.6 + 0.8 * noise(vec3(place * 8.0, 0.23 + FALL_GRAIN * past - POUR * uPhase)));
+    if (spilt > 0.0) {
+        // And those tongues are strands, long the way the mist runs and narrow across it, that run on with
+        // it: a fall, not a blanket laid over the wall. The way it runs is the way the map's green rises.
+        float unused;
+        vec2 at = p.xz - uMap.xy;
+        vec2 runs = vec2(mistMap(at + vec2(3.0, 0.0), unused).g, mistMap(at + vec2(0.0, 3.0), unused).g) - map.g;
+        vec2 share = runs * runs / max(dot(runs, runs), 1.0e-8);
+        vec2 across = place * (64.0 / STRAND);
+        vec2 along = place * (64.0 / (STRAND * STRAND_LONG)) - sign(runs) * RUN * uPhase;
+        float strands = share.x * noise(vec3(along.x, across.y, 0.41 + TONGUES * uPhase))
+                + share.y * noise(vec3(across.x, along.y, 0.83 + TONGUES * uPhase));
+        tongue *= 0.4 + 1.2 * strands;
+    }
     float between = 1.0 - smoothstep(0.3, 0.6, tongue);
     // Less the further it has come: there it lies on the ground, a few blocks deep, and a gap as deep as at
     // the wall would leave nothing of it.
@@ -209,6 +237,46 @@ vec3 rollOff(vec3 lit) {
     return lit * (KNEE + range * (1.0 - exp(-(l - KNEE) / range))) / l;
 }
 
+/**
+ * How much of the terrain at `hit`, camera-relative and `reach` blocks along the ray, a mistpool hides, 0..1.
+ * A pool is mist POOL_DEEP blocks deep on the ground the map's second tile holds, thinning out upward. That is
+ * far too thin for the march, whose mist has no skin and whose steps are longer than the pool is deep, so it
+ * is worked out from the terrain: over the last blocks of the ray before it, as far as a pool can be in the
+ * ray's way over level ground, the ray's height over the ground is looked up at a few points. So a pool on a
+ * lower step of the ground lies in front of the step above it, as mist does, and not on every block's top
+ * like snow. Nothing of it is cleared near the camera: it is at the viewer's feet, looked down on, that it is
+ * thinnest by itself.
+ */
+float pool(vec3 hit, vec3 dir, float reach) {
+    vec2 at = hit.xz - uMap.xy;
+    if (at.x < 1.0 || at.y < 1.0 || at.x > uMap.z - 1.0 || at.y > uMap.w - 1.0) return 0.0;
+    // Is there a pool about? The column in front of what was hit: seen from the side, the hit is on its edge.
+    vec2 front = at - dir.xz * 0.5;
+    if (textureLod(uTerrainMap, vec2(front.x, front.y + uMap.w) / vec2(uMap.z, 2.0 * uMap.w), 0.0).g <= 0.004) return 0.0;
+    float far = 1.0 - smoothstep(POOL_FAR, 1.5 * POOL_FAR, reach);
+    if (far <= 0.0) return 0.0;
+    // LOD terrain is not block for block what the map holds.
+    float loose = 0.3 + 0.004 * reach;
+    float back = min(POOL_DEEP / max(abs(dir.y), 1.0e-3), min(POOL_BACK, reach));
+    float through = 0.0;
+    for (int i = 0; i < POOL_SAMPLES; i++) {
+        float s = back * (float(i) + 0.5) / float(POOL_SAMPLES);
+        vec3 q = hit - dir * s;
+        vec2 column = clamp(q.xz - uMap.xy, vec2(0.5), uMap.zw - 0.5);
+        vec2 held = texelFetch(uTerrainMap, ivec2(column) + ivec2(0, int(uMap.w)), 0).rg;
+        float over = uCameraY + q.y - held.r * 255.0;
+        if (held.g > 0.0 && over > -1.3 - loose && over < POOL_DEEP + loose) {
+            through += held.g * clamp(1.0 - over / POOL_DEEP, 0.0, 1.0);
+        }
+    }
+    through *= back / float(POOL_SAMPLES);
+    // It lies in wisps that drift with the wind and come and go.
+    vec2 place = (uNoiseOrigin + hit.xz) / PERIOD - WIND * uPhase;
+    float wisps = 0.6 * noise(vec3(place * 6.0, 0.19 + POOL_DRIFT * uPhase))
+            + 0.4 * noise(vec3(place * 20.0, 0.57 - POOL_DRIFT * uPhase));
+    return far * POOL_MOST * (1.0 - exp(-POOL_EXTINCTION * through * smoothstep(0.2, 0.75, wisps) * 1.6));
+}
+
 /** One pixel, marched up to sceneDistance(); main() is in effect_main.glsl. */
 void effect() {
     vec2 uv = gl_FragCoord.xy / uViewSize;
@@ -231,9 +299,8 @@ void effect() {
         span.x = max(span.x, min(a, b));
         span.y = min(span.y, max(a, b));
     } else if (eye < FLOOR || eye > TOP + RISE) {
-        return;
+        span.y = span.x;
     }
-    if (span.y <= span.x) return;
 
     // Lit by the sky from above and by the sun or moon through the mist. Towards the sun its thin edges are
     // bright; away from it a little light comes back. The mist's top faces up and is lit by the sky above it,
@@ -272,7 +339,7 @@ void effect() {
     vec3 last = vec3(0.0, 0.0, -1.0);
     vec3 lastLit = vec3(0.0);
     bool lastIn = false;
-    for (int i = 0; i < steps; i++) {
+    for (int i = 0; i < steps && span.y > span.x; i++) {
         int detail = t < 220.0 ? min(uOctaves, 4) : (t < 520.0 ? 2 : 1);
         vec3 here = mist(rayOrigin + dir * t, detail);
         if (i > 0 && last.z <= -FUZZ && here.z > -FUZZ) {
@@ -345,6 +412,20 @@ void effect() {
         lastLit = lit;
         lastIn = hereIn;
         t = min(t + dt, span.y);
+    }
+
+    // A mistpool on the terrain this pixel shows, behind whatever the march gathered.
+    if (uMirror.x < 0.5 && fragDistance < FAR && transmittance > 0.02) {
+        vec3 hit = rayOrigin + dir * fragDistance;
+        float lying = pool(hit, dir, fragDistance);
+        if (lying > 0.004) {
+            gather(front, colour, transmittance, fragDistance, cloudAt);
+            if (firstHit < 0.0) firstHit = fragDistance;
+            // Lit as the top of the mist is, and shaded by the mist that stands between it and the sun.
+            vec3 lit = rollOff(sky * SKY_TOP + sun * sunThrough(hit + vec3(0.0, 1.0, 0.0)) + night);
+            colour += transmittance * lying * mix(lit, biomeFog, uBiomeFog);
+            transmittance *= 1.0 - lying;
+        }
     }
 
     float alpha = 1.0 - transmittance;
