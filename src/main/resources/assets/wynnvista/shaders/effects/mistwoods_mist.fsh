@@ -11,7 +11,7 @@
 
 #include "scene.glsl"
 
-uniform sampler2D uTerrainMap;  // r: height of the mist's top, g: how far past a wall spilt mist is, 0..1, a: the mist's outline
+uniform sampler2D uTerrainMap;  // r: height of the mist's top, g: how far past a wall spilt mist is, 0..1, b: outside the mist, how far off it is, in half blocks, a: the mist's outline
 uniform vec4 uMap;              // xy: the map's corner, camera-relative, zw: its size in blocks
 uniform float uCameraY;
 uniform vec2 uNoiseOrigin;      // the camera's place within one repeat of the noise pattern, in blocks
@@ -70,21 +70,31 @@ float billow(vec3 p) {
 }
 
 /**
+ * Set by mist(): blocks by which the surface may stand higher within a few blocks of p than it does at p.
+ * Spilt mist goes over a wall in tongues with gaps between them that are as steep as walls.
+ */
+float slack = 0.0;
+
+/**
  * The mist at p, camera-relative: x how much of it the area lets through, 0..1, y how far below its top p is,
- * in blocks, z how far below (positive) or above (negative) its surface, which is the top with the billows on
- * it. `detail` is how much of the shape is worked out: 0 the billows only, 1 the puffs on them, 2 and more the
- * fine fraying.
+ * in blocks, negative outside the mist's outline, z how far below (positive) or above (negative) its surface,
+ * which is the top with the billows on it. `detail` is how much of the shape is worked out: 0 the billows
+ * only, 1 the puffs on them, 2 and more the fine fraying.
  */
 vec3 mist(vec3 p, int detail) {
+    slack = 0.0;
     float past;
     vec4 map = mistMap(p.xz - uMap.xy, past);
     float area = map.a * (1.0 - smoothstep(0.0, SKIRT, past));
     float y = uCameraY + p.y;
     float top = map.r * 255.0;
     float thin = smoothstep(0.0, 0.3, area);
+    // Outside the mist's outline its side may be near, as high as the wall it ends at, and the height of its
+    // top tells nothing. The map tells how far off it is, less what the map's rounding and filtering may be
+    // out by; the march's step in clear air is at most 1.4 times what is returned above FUZZ.
+    if (area <= 0.004) return vec3(0.0, -1.0, -FUZZ - max(0.9 * map.b * 127.5 - 2.0, 0.0) / 1.4);
     // Nothing of it reaches this high here: no noise needs reading. The surface is about as far below as the
     // top is.
-    if (area <= 0.004) return vec3(0.0, 0.0, min(top - y, -FUZZ - 8.0));
     if (y > top + RISE) return vec3(thin, 0.0, top - y);
     float spilt = smoothstep(0.0, 0.08, map.g);
 
@@ -98,6 +108,7 @@ vec3 mist(vec3 p, int detail) {
     // Spilt mist goes over the wall in tongues that come and go, not as a curtain.
     float tongue = noise(vec3(place * 4.0, 0.67 + TONGUES * uPhase));
     float gap = spilt * (1.0 - smoothstep(0.3, 0.6, tongue)) * (SPILL_GAP * (0.4 + map.g));
+    slack = gap;
     float under = top + SWELL * (2.0 * swell - 1.0) * (1.0 - spilt) + BILLOW * (2.0 * shape - 0.9) - gap - y;
     if (detail >= 1) under += PUFF * (2.0 * billow(vec3(place * 8.0 + 0.11, lift * 8.0)) - 0.8);
     if (detail >= 2 && under > -FUZZ - WISP && under < SOFT + WISP) {
@@ -219,7 +230,7 @@ void effect() {
     for (int i = 0; i < steps; i++) {
         int detail = t < 220.0 ? min(uOctaves, 4) : (t < 520.0 ? 2 : 1);
         vec3 here = mist(rayOrigin + dir * t, detail);
-        if (i > 0 && last.z <= -FUZZ && here.z > -FUZZ && here.x > 0.004) {
+        if (i > 0 && last.z <= -FUZZ && here.z > -FUZZ) {
             // Into the mist: the march goes back to where its haze begins and on from there, so the samples
             // inside are at depths that are the same for every pixel. The light falls off within a few
             // blocks; lit at depths that differed, the mist would be grainy.
@@ -227,22 +238,35 @@ void effect() {
             float b = t;
             float za = last.z + FUZZ;
             float zb = here.z + FUZZ;
+            bool side = last.y < 0.0;
+            vec3 inside = here;
             // Halved first: where the mist ends in a wall, at its outline or against a mountain, the depth
             // jumps between the two samples and tells nothing of where.
             for (int k = 0; k < 5; k++) {
-                float m = k < 3 ? 0.5 * (a + b) : a + (b - a) * za / (za - zb);
+                float m = k < 3 || side ? 0.5 * (a + b) : a + (b - a) * za / (za - zb);
                 here = mist(rayOrigin + dir * m, detail);
                 if (here.z > -FUZZ) {
                     b = m;
                     zb = here.z + FUZZ;
+                    inside = here;
                 } else {
                     a = m;
                     za = here.z + FUZZ;
+                    side = here.y < 0.0;
                 }
             }
-            t = a + (b - a) * za / (za - zb);
-            here.z = 0.01 - FUZZ;
+            if (side) {
+                // In through the mist's side, at its outline, which is no surface: the mist begins there at
+                // whatever depth below its surface that is.
+                t = b;
+                here = inside;
+            } else {
+                t = a + (b - a) * za / (za - zb);
+                here.z = 0.01 - FUZZ;
+            }
         }
+        // Before the light's samples: they set it too.
+        float higher = slack;
         vec3 p = rayOrigin + dir * t;
         bool hereIn = here.z > -FUZZ && here.x > 0.004;
         vec3 lit = vec3(0.0);
@@ -268,7 +292,7 @@ void effect() {
         }
         if (t >= span.y || transmittance < 0.02) break;
         float least = (1.2 + 0.011 * t) * coarse;
-        float dt = here.z > -FUZZ ? 1.6 * least : clamp(-0.7 * (here.z + FUZZ) / climb, least, 12.0 * least + 4.0);
+        float dt = here.z > -FUZZ ? 1.6 * least : clamp(-0.7 * (here.z + higher + FUZZ) / climb, least, 12.0 * least + 4.0);
         // Only the first step is offset: it shifts all that follow.
         if (i == 0) dt *= offset;
         before = t;

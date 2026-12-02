@@ -1,6 +1,6 @@
 # Mistwoods mist: restart plan
 
-Date: 2026-12-01. The body of the mist is built on the branch `mistwoods-restart` and has been run in the fixture (see "Built so far"); the rest is not. The first version (`MistwoodsMist`, `mistwoods_mist.fsh`, branch `mistwoods`, 2026-11-20) is to be replaced; its terrain mask (`masks/mistwoods.wvmask`) and the mask tool are kept.
+Date: 2026-12-01. The body of the mist is built on the branch `mistwoods-restart`, has been run in the fixture and has been seen on the live server, with and without a shader pack (see "Built so far"). It is the foundation the rest is built on; what comes next, in order, is under "Next steps". The first version (`MistwoodsMist`, `mistwoods_mist.fsh`, branch `mistwoods`, 2026-11-20) is to be replaced; its terrain mask (`masks/mistwoods.wvmask`) and the mask tool are kept.
 
 ## Why the first version is dropped
 
@@ -48,16 +48,25 @@ What shipped games do for a body of low cloud or valley mist seen from outside i
 
 On the branch `mistwoods-restart`, from master. Described in [WORLD_EFFECTS.md](WORLD_EFFECTS.md), "Mistwoods mist", and [TERRAIN_MASKS.md](TERRAIN_MASKS.md), "Mistwoods map".
 
-- The map: the top-height field, the outline, the spill over the industrial wall.
+- The map: the top-height field, the outline, the spill over the industrial wall, each outside column's distance from the mist.
 - The shader: the eroded body with billows, the sun's light through the mist, steps that shorten at the surface, the hand-over to the biome's fog.
+- The march is free of grain and dots on the live server, with and without a shader pack (judged by the maintainer, 2026-12-01): no grain that stays with the screen, crests that fade into the air, and spilt mist without dots along its sides.
 
 Differences from the approach above:
 
 - **No new noise texture.** The billows are made from the noise texture that exists, as the distance of its value from the middle, which is 0 along creases and rounded between them. A Perlin-Worley texture would need a second 3D texture in the effect pass; it is the next thing to try if the billows are too soft.
-- **No spill on Hyloch's side.** Hyloch stands higher than its wall and the castles there are not walls, so by the map's rule (lower, open ground behind a wall) nothing goes over. The mist piles up against them.
+- **Hardly any spill on Hyloch's side.** Hyloch stands higher than its wall and the castles there are not walls, so by the map's rule (lower, open ground behind a wall) nothing goes over them, and the mist piles up against them. The one place the rule lets it over is 10 blocks between the two towers beside the citadel, into Highlands Gate.
 - **The colour is a constant**, not the biome's fog colour: the client knows that only inside the biome.
 
-Still to do: judge it on the live server, with and without a shader pack and at the biome's border; the mistfalls and the flow around the trunks, if wanted; the Fruma zone.
+## Next steps (decided 2026-12-01)
+
+In this order:
+
+1. **Light and colour.** How the mist is lit and what colour it has, by day, at sunset and at night, with and without a shader pack.
+2. **Borders and spills.** Where the mist ends and where it goes over, above all around Timasca and along the industrial district's border wall, towards the south-east border.
+3. **Compatibility patches.** What is specific to the pairing of WynnVista and Wynn-Photon, on either side.
+
+Not placed in that order: the hand-over at the biome's border, which has not been judged yet; the mistfalls and the flow around the trunks, if wanted; the Fruma zone.
 
 ## Fruma zone (later)
 

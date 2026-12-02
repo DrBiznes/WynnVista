@@ -150,6 +150,41 @@ class MistwoodsMistTest {
     }
 
     @Test
+    void spiltMistHasNoSideAndClearAirKnowsHowFarTheMistIs() throws IOException {
+        BufferedImage map = map();
+        // The mist that goes between the two towers beside the citadel is densest in the middle of the gap
+        // and all but gone at its sides, where it used to end in a cut at half its density.
+        int middle = outline(map, -1398, -868);
+        assertTrue(middle > 120, "middle " + middle);
+        assertTrue(outline(map, -1402, -868) > 0 && outline(map, -1402, -868) < 12);
+        assertTrue(outline(map, -1393, -868) > 0 && outline(map, -1393, -868) < 12);
+        assertEquals(0, outline(map, -1404, -868));
+        // No sheet of mist a few blocks wide where a few blocks of the line spill.
+        assertEquals(0, outline(map, -1332, -880));
+        // A column outside the mist holds its distance from it in half blocks, rounded down and never more
+        // than is true; a column in the mist holds 0. The shader's step through clear air is built on it.
+        assertEquals(0, clear(map, -1398, -868));
+        assertEquals(0, clear(map, -1305, -686));
+        for (int[] at : new int[][] {{-1380, -880}, {-1231, -1033}, {-1700, -620}, {-1366, -880}}) {
+            int stored = clear(map, at[0], at[1]);
+            assertTrue(stored > 0, at[0] + " " + at[1]);
+            double nearest = Double.MAX_VALUE;
+            for (int z = MistwoodsMist.MAP_MIN_Z; z < MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z; z++) {
+                for (int x = MistwoodsMist.MAP_MIN_X; x < MistwoodsMist.MAP_MIN_X + MistwoodsMist.MAP_SIZE_X; x++) {
+                    if (outline(map, x, z) > 0) nearest = Math.min(nearest, Math.hypot(x - at[0], z - at[1]));
+                }
+            }
+            // The shader takes 0.9 of it, for the 6% that distances counted in steps of 3 and 4 can be over by.
+            assertTrue(0.9 * stored / 2.0 <= nearest, stored + " for " + nearest);
+            assertTrue(stored / 2.0 >= Math.min(0.9 * nearest, 126), stored + " for " + nearest);
+        }
+        String source = EffectProgram.source(new MistwoodsMist().shader());
+        assertTrue(source.contains("-FUZZ - max(0.9 * map.b * 127.5 - 2.0, 0.0) / 1.4"));
+        assertTrue(source.contains("clamp(-0.7 * (here.z + higher + FUZZ) / climb,"));
+        assertTrue(source.contains("float climb = max(abs(dir.y), 0.5);"));
+    }
+
+    @Test
     void boxHoldsTheMistAndItsBillows() {
         WorldEffect.Bounds box = new MistwoodsMist().bounds();
         assertEquals(MistwoodsMist.FLOOR_Y, box.minY());
@@ -229,6 +264,10 @@ class MistwoodsMistTest {
     }
 
     /** Alpha: the mist's outline, 255 where there is all of it. */
+    private static int clear(BufferedImage map, int x, int z) {
+        return map.getRGB(x - MistwoodsMist.MAP_MIN_X, z - MistwoodsMist.MAP_MIN_Z) & 0xFF;
+    }
+
     private static int outline(BufferedImage map, int x, int z) {
         return texel(map, x, z) >>> 24;
     }

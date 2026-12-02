@@ -215,6 +215,9 @@ MIST_SPILL_DROP = 4         # by this many blocks
 MIST_SPILL_WALL = 110       # mist spills over nothing higher than this: the castles' lower wings are not walls
 MIST_SPILL_CLEAR = 30       # blocks past the line within which nothing may stand higher than the wall
 MIST_SPILL_RUN = 12         # blocks of line over which what spills and what does not is evened out
+MIST_SPILL_NARROW = 6       # a stretch of line shorter than this does not spill: its mist would be a sheet
+MIST_SPILL_SIDE = 4         # blocks from the end of a stretch that spills over which its mist comes to its full density
+MIST_CLEAR = 127            # blocks up to which the map tells how far a column outside the mist is from it
 MIST_BORDER_EVEN = 12       # blocks of line over which the height of what it runs through is averaged
 MIST_SMOOTH = 9             # blocks the top is averaged over, twice
 
@@ -292,6 +295,15 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     line_spills &= highest <= line_top + 2
     run = np.lib.stride_tricks.sliding_window_view(np.pad(line_spills, MIST_SPILL_RUN // 2, mode="edge"), MIST_SPILL_RUN + 1)
     line_spills = run.mean(axis=1) > 0.5
+    # How far along the line each cell is from the end of its stretch of spilling cells. A few cells that spill
+    # make a sheet of mist a few blocks wide, which is left out; the others spill less towards their ends, so
+    # that the spilt mist has no side.
+    cell = np.arange(len(line_spills))
+    before = np.maximum.accumulate(np.where(line_spills, -1, cell))
+    after = np.minimum.accumulate(np.where(line_spills, len(cell), cell)[::-1])[::-1]
+    line_spills &= after - before - 1 >= MIST_SPILL_NARROW
+    flow = np.clip((np.minimum(cell - before, after - cell) - 0.5) / MIST_SPILL_SIDE, 0, 1) * line_spills
+    flow = flow * flow * (3 - 2 * flow)
 
     # Inside the lines the mist's top stands MIST_CREST over a wall and rises from it into the woods, up to
     # MIST_TOP; a castle holds it at any height. Where the woods end without a wall it thins out and sinks.
@@ -310,7 +322,7 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     top = np.where(past, spilt, top)
     area = np.where(past, (1 - spill) ** 0.5, area)
     # A stretch of wall that spills ends at one that does not; the mist's edge there is not a cut.
-    area = np.where(inside <= 0, box_blur(box_blur(area, 3), 3) * past, area)
+    area = np.where(inside <= 0, box_blur(box_blur(area, 3), 3) * past * flow[nearest], area)
 
     top = np.clip(box_blur(box_blur(top, MIST_SMOOTH), MIST_SMOOTH), 0, 255)
     area = np.clip(area, 0, 1)
@@ -319,6 +331,8 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     out[..., 0] = np.round(top)
     out[..., 1] = np.round(spill * 255)
     out[..., 3] = np.round(area * 255)
+    # For a ray on its way through clear air: how far it can go before it may meet mist. Rounded down.
+    out[..., 2] = np.floor(2 * distance_to(out[..., 3] > 0, MIST_CLEAR))
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(out, "RGBA").save(path, optimize=True)
