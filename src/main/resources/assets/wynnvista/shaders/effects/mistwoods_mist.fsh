@@ -32,7 +32,8 @@ const float SWELL = 8.0;                // blocks the top heaves up and down by,
 const float BILLOW = 15.0;              // blocks the billows stand out of it, 30 to 60 blocks across
 const float PUFF = 5.0;                 // and the puffs on them, some 15 blocks across
 const float WISP = 3.5;                 // blocks the fine noise frays the surface by
-const float SOFT = 5.0;                 // blocks below the surface over which the mist reaches its full density
+const float SOFT = 10.0;                // blocks below the surface over which the mist reaches its full density
+const float FUZZ = 10.0;                // blocks above the surface at which its haze begins
 const float SPILL_BILLOW = 0.3;         // share of the billows left in mist that has spilt over a wall
 const float SPILL_GAP = 16.0;           // blocks the top of spilt mist is lowered by between its tongues
 const float EXTINCTION = 0.075;         // per block of full mist
@@ -83,7 +84,8 @@ vec3 mist(vec3 p, int detail) {
     float thin = smoothstep(0.0, 0.3, area);
     // Nothing of it reaches this high here: no noise needs reading. The surface is about as far below as the
     // top is.
-    if (area <= 0.004 || y > top + RISE) return vec3(area <= 0.004 ? 0.0 : thin, 0.0, min(top - y, -1.0));
+    if (area <= 0.004) return vec3(0.0, 0.0, min(top - y, -FUZZ - 8.0));
+    if (y > top + RISE) return vec3(thin, 0.0, top - y);
     float spilt = smoothstep(0.0, 0.08, map.g);
 
     // The pattern drifts with the wind and turns over slowly as it goes.
@@ -98,35 +100,44 @@ vec3 mist(vec3 p, int detail) {
     float gap = spilt * (1.0 - smoothstep(0.3, 0.6, tongue)) * (SPILL_GAP * (0.4 + map.g));
     float under = top + SWELL * (2.0 * swell - 1.0) * (1.0 - spilt) + BILLOW * (2.0 * shape - 0.9) - gap - y;
     if (detail >= 1) under += PUFF * (2.0 * billow(vec3(place * 8.0 + 0.11, lift * 8.0)) - 0.8);
-    if (detail >= 2 && under > -WISP && under < SOFT + WISP) {
+    if (detail >= 2 && under > -FUZZ - WISP && under < SOFT + WISP) {
         // Fraying only matters at the surface.
         under += WISP * (2.0 * fbm(vec3(place * 16.0, lift * 16.0 - CHURN * uPhase), detail - 1) - 1.0);
     }
     return vec3(thin, max(top - y, 0.0), under);
 }
 
-/** The density, 0..1, of what mist() found. */
-float density(vec3 found) {
-    return found.x * smoothstep(0.0, SOFT, found.z);
+/**
+ * The density, 0..1, `under` blocks below the surface. The mist has no skin: it begins as a haze FUZZ blocks
+ * above the surface and thickens slowly at first, so a ray that only clips a billow gathers little, and the
+ * billow's edge fades into the air. With a surface that is solid within a few blocks, a pixel at the edge
+ * either meets it or steps past it, and the edge breaks up into dots.
+ */
+float densityAt(float under) {
+    float s = smoothstep(-FUZZ, SOFT, under);
+    return s * s;
 }
 
-/** The integral of smoothstep(0, 1, x) from 0 to x. */
-float ramp(float x) {
-    x = max(x, 0.0);
-    return x < 1.0 ? x * x * x * (1.0 - 0.5 * x) : x - 0.5;
+/** The density, 0..1, of what mist() found. */
+float density(vec3 found) {
+    return found.x * densityAt(found.z);
 }
 
 /**
  * The mean density between two samples of mist(), taking the depth below the surface to change evenly from
- * one to the other. It does not depend on where in the surface's soft edge the samples fall, or on whether
- * one of them is in clear air.
+ * one to the other. It does not depend on where in the haze the samples fall, or on whether one of them is
+ * in clear air.
  */
 float meanDensity(vec3 a, vec3 b) {
-    float between = b.z - a.z;
-    float shape = abs(between) > 0.01
-            ? SOFT * (ramp(b.z / SOFT) - ramp(a.z / SOFT)) / between
-            : smoothstep(0.0, SOFT, 0.5 * (a.z + b.z));
-    return 0.5 * (a.x + b.x) * shape;
+    float low = min(a.z, b.z);
+    float high = max(a.z, b.z);
+    float share = 0.5 * (a.x + b.x);
+    if (high - low < 0.01) return share * densityAt(0.5 * (low + high));
+    // Clear above the haze, full below the soft edge, and Simpson's rule over what lies between.
+    float from = clamp(low, -FUZZ, SOFT);
+    float to = clamp(high, -FUZZ, SOFT);
+    float between = (to - from) * (densityAt(from) + 4.0 * densityAt(0.5 * (from + to)) + densityAt(to)) / 6.0;
+    return share * (between + max(high - max(low, SOFT), 0.0)) / (high - low);
 }
 
 /** Henyey-Greenstein phase function, times 4 pi: 1 for light scattered evenly. */
@@ -198,7 +209,7 @@ void effect() {
     // of a block.
     int steps = min(uSteps * 3 / 2, MAX_STEPS);
     float coarse = 48.0 / float(max(steps, 8));
-    float climb = max(abs(dir.y), 0.2);
+    float climb = max(abs(dir.y), 0.5);
     float offset = 0.25 + 0.75 * dither(gl_FragCoord.xy);
     float t = span.x;
     float before = t;
@@ -208,30 +219,32 @@ void effect() {
     for (int i = 0; i < steps; i++) {
         int detail = t < 220.0 ? min(uOctaves, 4) : (t < 520.0 ? 2 : 1);
         vec3 here = mist(rayOrigin + dir * t, detail);
-        if (i > 0 && last.z <= 0.0 && here.z > 0.0 && here.x > 0.004) {
-            // Into the mist: the march goes back to where the surface is and on from there, so the samples
-            // inside are at depths below the surface that are the same for every pixel. The light falls off
-            // within a few blocks of the surface; lit at depths that differed, the mist would be grainy.
+        if (i > 0 && last.z <= -FUZZ && here.z > -FUZZ && here.x > 0.004) {
+            // Into the mist: the march goes back to where its haze begins and on from there, so the samples
+            // inside are at depths that are the same for every pixel. The light falls off within a few
+            // blocks; lit at depths that differed, the mist would be grainy.
             float a = before;
             float b = t;
-            float za = last.z;
-            float zb = here.z;
-            for (int k = 0; k < 2; k++) {
-                float m = a + (b - a) * za / (za - zb);
+            float za = last.z + FUZZ;
+            float zb = here.z + FUZZ;
+            // Halved first: where the mist ends in a wall, at its outline or against a mountain, the depth
+            // jumps between the two samples and tells nothing of where.
+            for (int k = 0; k < 5; k++) {
+                float m = k < 3 ? 0.5 * (a + b) : a + (b - a) * za / (za - zb);
                 here = mist(rayOrigin + dir * m, detail);
-                if (here.z > 0.0) {
+                if (here.z > -FUZZ) {
                     b = m;
-                    zb = here.z;
+                    zb = here.z + FUZZ;
                 } else {
                     a = m;
-                    za = here.z;
+                    za = here.z + FUZZ;
                 }
             }
             t = a + (b - a) * za / (za - zb);
-            here.z = 0.01;
+            here.z = 0.01 - FUZZ;
         }
         vec3 p = rayOrigin + dir * t;
-        bool hereIn = here.z > 0.0 && here.x > 0.004;
+        bool hereIn = here.z > -FUZZ && here.x > 0.004;
         vec3 lit = vec3(0.0);
         if (hereIn) {
             // The sky's light is lost with depth below the top; the sun's on its way through the billows
@@ -246,7 +259,7 @@ void effect() {
             float d = meanDensity(last, here) * mix(NEAR_CLEAR, 1.0, smoothstep(2.0, NEAR_RANGE, 0.5 * (before + t)));
             float alpha = 1.0 - exp(-d * EXTINCTION * stretch);
             if (alpha > 0.0005) {
-                float from = last.z > 0.0 ? before : before + stretch * last.z / (last.z - here.z);
+                float from = last.z > -FUZZ ? before : before + stretch * (last.z + FUZZ) / (last.z - here.z);
                 gather(front, colour, transmittance, from, cloudAt);
                 if (firstHit < 0.0) firstHit = from;
                 colour += transmittance * alpha * (lastIn && hereIn ? 0.5 * (lastLit + lit) : (hereIn ? lit : lastLit));
@@ -255,7 +268,7 @@ void effect() {
         }
         if (t >= span.y || transmittance < 0.02) break;
         float least = (1.2 + 0.011 * t) * coarse;
-        float dt = here.z > 0.0 ? 1.6 * least : clamp(-0.7 * here.z / climb, least, 12.0 * least + 4.0);
+        float dt = here.z > -FUZZ ? 1.6 * least : clamp(-0.7 * (here.z + FUZZ) / climb, least, 12.0 * least + 4.0);
         // Only the first step is offset: it shifts all that follow.
         if (i == 0) dt *= offset;
         before = t;
