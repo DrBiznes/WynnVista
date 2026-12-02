@@ -88,7 +88,9 @@ float depthDistance(vec2 uv, vec2 ndc) {
     }
     if (uLodParams.x > 0.5) {
         float lod = texelFetch(uLodDepth, ivec2(uv * vec2(textureSize(uLodDepth, 0))), 0).r;
-        if (lod != uLodParams.y) {
+        // Voxy leaves its near plane on every pixel the vanilla world covers, to keep its LODs off them:
+        // that is no terrain 16 blocks away.
+        if (lod != uLodParams.y && lod != 1.0 - uLodParams.y) {
             float z = uLodParams.z > 0.5 ? lod : lod * 2.0 - 1.0;
             nearest = min(nearest, length(unproject(uLodInverse, vec3(ndc, z))));
         }
@@ -392,7 +394,7 @@ bool translucentSurface(vec2 uv, vec2 ndc, out vec3 point) {
     if (uLodParams.x > 0.5) {
         ivec2 texel = ivec2(uv * vec2(textureSize(uLodSurface, 0)));
         float surface = texelFetch(uLodSurface, texel, 0).r;
-        if (surface != uLodParams.y) {
+        if (surface != uLodParams.y && surface != 1.0 - uLodParams.y) {
             point = unproject(uLodInverse, vec3(ndc, uLodParams.z > 0.5 ? surface : surface * 2.0 - 1.0));
             nearest = length(point);
             translucent = texelFetch(uLodOpaque, texel, 0).r != surface;

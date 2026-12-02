@@ -33,7 +33,7 @@ World effects are drawn over the **finished world image**, after every world pas
 Occlusion uses two depth sources, each unprojected with the projection it was rendered with, and takes the nearer hit:
 
 - **Vanilla depth** (Minecraft's main framebuffer; under Iris this is the pack's `depthtex0`, so the hand is included). Values at the far plane are ignored, because Voxy clamps its LOD depth onto the vanilla far plane there.
-- **LOD depth**, when a LOD mod drew this frame. DH never writes Minecraft's depth buffer, and Voxy's own depth holds the true distance of far terrain.
+- **LOD depth**, when a LOD mod drew this frame. DH never writes Minecraft's depth buffer, and Voxy's own depth holds the true distance of far terrain. Without a shader pack Voxy also writes its near plane, 16 blocks, on every pixel the vanilla world covers, to keep its LODs off them (`shaders/post/setup_stencil_depth.frag`); a value on the near plane is ignored like the clear value. Until 2026-12-01 it was read as terrain 16 blocks away, and without a pack every effect was cut off in front of real blocks further than that: the Mistwoods mist was left only against the sky. The fixture did not show it, having LOD terrain only; `fill` a pillar of blocks inside an effect to test it (`mwg-pillar-before-t235` against `mwg-pillar-after-t235`).
 
 The DH side uses only the DH API, so it is not tied to the pinned 3.3.3 terrain shaders (it is registered whenever DH is loaded). The Voxy side is a mixin and follows the existing Voxy version gate.
 

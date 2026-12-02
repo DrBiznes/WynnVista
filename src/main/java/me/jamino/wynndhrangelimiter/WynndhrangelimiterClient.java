@@ -130,7 +130,11 @@ public class WynndhrangelimiterClient implements ClientModInitializer {
         String command = fixtureTimeline.get(fixtureWorldTicks);
         if (command != null) {
             LOGGER.info("Fixture timeline tick {}: {}", fixtureWorldTicks, command);
-            client.getServer().execute(() -> client.getServer().getCommandManager().parseAndExecute(
+            // "shaders on" and "shaders off" are not the game's commands: they switch the shader pack as
+            // Iris' own key does, in the middle of a run.
+            if (command.equals("shaders on") || command.equals("shaders off")) {
+                me.jamino.wynndhrangelimiter.compat.iris.IrisSupport.setShaders(command.endsWith("on"));
+            } else client.getServer().execute(() -> client.getServer().getCommandManager().parseAndExecute(
                     client.getServer().getCommandSource(), command));
         }
         String prefix = System.getProperty("wynnvista.fixture.capturePrefix");

@@ -44,6 +44,11 @@ public final class IrisSupport {
         }
     }
 
+    /** Turns the shader pack on or off as Iris' own key does. For the fixture's timeline. */
+    public static void setShaders(boolean on) {
+        if (loaded()) IrisApi.getInstance().getConfig().setShadersEnabledAndApply(on);
+    }
+
     /**
      * The active shader pack's options, or null when no pack is rendering. If this Iris build does not expose
      * them the pack is reported as one that defines no options.
