@@ -67,10 +67,16 @@ public final class SkyIslandsVoid implements WorldEffect {
     public static final int TEXELS = 1024;
 
     /**
-     * The sky's pixel art, its layers stacked, drawn once a frame so that a pixel of the screen reads one texel
-     * per layer instead of working the art out itself. Colours only, at 8 bits: 20 MB.
+     * Shares of the bake drawn in turn, one a frame: the art swirls so slowly that a texel brought up to date every
+     * eighth frame does not show it. What moves fast, the shooting stars, is drawn by the effect itself.
      */
-    public static final Bake SKY = new Bake("sky_islands_void_bake.fsh", TEXELS, TEXELS * (LAYERS + 1), true);
+    public static final int SLICES = 8;
+
+    /**
+     * The sky's pixel art, its layers stacked, drawn an eighth at a time so that a pixel of the screen reads a
+     * few texels per layer instead of working the art out itself. Colours only, at 8 bits: 20 MB.
+     */
+    public static final Bake SKY = new Bake("sky_islands_void_bake.fsh", TEXELS, TEXELS * (LAYERS + 1), true, SLICES);
 
     private static final Bounds BOUNDS = new Bounds(MIN_X, ABYSS_Y, NORTH_Z, MAX_X, TOP_Y, SOUTH_Z);
 

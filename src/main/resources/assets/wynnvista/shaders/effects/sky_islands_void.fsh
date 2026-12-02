@@ -68,17 +68,24 @@ vec4 layerAt(int layer, vec3 dir, vec3 dirX, vec3 dirY) {
     vec2 perPixel = max(abs(dirX.xz * planeDistance(dirX, depth) - at), abs(dirY.xz * planeDistance(dirY, depth) - at)) / cell;
     vec2 coord = mod(uNoiseOrigin + at - layerDrift(layer), float(TEXELS) * cell) / cell;
     vec4 art = artAt(layer, coord, perPixel);
+    if (layer == 0) art.rgb = mix(art.rgb, vec3(0.96, 0.95, 1.0), meteorAt(ivec2(coord)));
     float slant = 1.0 / -dir.y - 1.0;
     float footprint = 1.0 / max(perPixel.x, perPixel.y);
     float murk = 1.0 - exp(-MURK * depth * slant) * smoothstep(BLUR, SHARP, footprint);
     return vec4(mix(art.rgb, MURK_COLOUR * art.a, murk), art.a);
 }
 
-/** How thick a level of islands is at `at`, a place in blocks: 0 off any island, up to 1 in its middle. */
-float isleThickness(int isle, vec2 at, out ivec2 texel) {
+/**
+ * How thick a level of islands is at `at`, a place in blocks: 0 off any island, up to 1 in its middle; and in
+ * `clear`, how many of its pixels away the nearest island or rock is at least.
+ */
+float isleThickness(int isle, vec2 at, out ivec2 texel, out float clear) {
     vec2 wrapped = mod(at, float(TEXELS) * ISLE_CELL);
     texel = clamp(ivec2(wrapped / ISLE_CELL), ivec2(0), ivec2(TEXELS - 1));
-    return texelFetch(uBake, texel + ivec2(0, ISLE_LAYER * TEXELS), 0)[isle];
+    // Packed by isles() in the bake: thickness in fifteenths, and the pixels to the nearest island in pairs.
+    int bits = int(texelFetch(uBake, texel + ivec2(0, ISLE_LAYER * TEXELS), 0)[isle] * 255.0 + 0.5);
+    clear = 2.0 * float(bits & 15);
+    return float(bits >> 4) / 15.0;
 }
 
 /**
@@ -86,8 +93,8 @@ float isleThickness(int isle, vec2 at, out ivec2 texel) {
  * towards the middle, a little lighter on each, with some pixels darker like scattered blocks.
  */
 vec3 isleTop(float thick, ivec2 texel, int isle) {
-    if (thick < 0.06) return ISLE_RIM;
-    if (thick < 0.13) return mix(ISLE_TOP_COLOUR, ISLE_RIM, 0.45);
+    if (thick < 0.1) return ISLE_RIM;
+    if (thick < 0.17) return mix(ISLE_TOP_COLOUR, ISLE_RIM, 0.45);
     float terrace = floor(min(thick, 0.99) * 5.0) / 4.0;
     vec3 colour = mix(ISLE_TOP_COLOUR, ISLE_TOP_HIGH, terrace);
     vec3 random = hash3(vec3(vec2(texel), 31.0 + float(isle)));
@@ -98,15 +105,21 @@ vec3 isleTop(float thick, ivec2 texel, int isle) {
  * A level of islands along the ray: opaque where the ray meets one, clear where it does not. The ray is walked
  * down through ISLE_STEPS planes from the level's tops; the top plane holds all of every island, and each plane
  * below only the parts thick enough to hang that deep, so the rock under an island narrows in steps to spikes.
+ * The walk stops as soon as the nearest island is further away than the rest of the ray's way down through the
+ * level, so most rays, which pass no island, read one texel.
  */
 vec4 isleAt(int isle, vec3 dir, float pixelAngle) {
     float slant = 1.0 / -dir.y - 1.0;
+    // Pixels of the islands the ray crosses along the ground on its way from the tops to the deepest spikes.
+    float across = ISLE_HEIGHT[isle] * length(dir.xz) / (-dir.y * ISLE_CELL);
     for (int i = 0; i < ISLE_STEPS; i++) {
         float down = float(i) / float(ISLE_STEPS);
         float depth = ISLE_TOP[isle] + ISLE_HEIGHT[isle] * down;
         float t = planeDistance(dir, depth);
         ivec2 texel;
-        float thick = isleThickness(isle, uNoiseOrigin + dir.xz * t, texel);
+        float clear;
+        float thick = isleThickness(isle, uNoiseOrigin + dir.xz * t, texel, clear);
+        if (clear > across * (1.0 - down) + 1.5) break;
         if (thick <= 0.0 || thick * thick < down) continue;
         vec3 colour = i > 0 ? mix(ISLE_SIDE_HIGH, ISLE_SIDE_LOW, down) * (i % 2 == 0 ? 1.0 : 0.85)
                 : isleTop(thick, texel, isle);

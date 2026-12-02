@@ -183,6 +183,7 @@ public final class WorldEffects {
         int width;
         int height;
         boolean colour;
+        int slice;      // the next slice of a sliced bake to draw, -1 for all of it
     }
 
     /** Called once the world image is complete. The matrices are the ones vanilla terrain was drawn with. */
@@ -903,13 +904,23 @@ public final class WorldEffects {
         if (baked.framebuffer == 0 || baked.width != bake.width() || baked.height != bake.height()
                 || baked.colour != bake.colour()) {
             createBake(baked, bake.width(), bake.height(), bake.colour());
+            baked.slice = -1;
         }
         GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, baked.framebuffer);
         GL11C.glViewport(0, 0, bake.width(), bake.height());
         program.use();
         program.set("uNoise", 2);
         effect.upload(program, frame);
+        boolean sliced = bake.slices() > 1 && baked.slice >= 0;
+        if (sliced) {
+            int from = bake.height() * baked.slice / bake.slices();
+            int to = bake.height() * (baked.slice + 1) / bake.slices();
+            GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
+            GL11C.glScissor(0, from, bake.width(), to - from);
+        }
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        if (sliced) GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+        baked.slice = bake.slices() > 1 ? (baked.slice + 1) % bake.slices() : -1;
         EffectProfile.mark(effect.id() + " bake");
     }
 

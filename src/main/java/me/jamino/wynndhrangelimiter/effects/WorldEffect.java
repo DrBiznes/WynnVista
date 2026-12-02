@@ -84,11 +84,12 @@ public interface WorldEffect {
      * A bake: a fragment shader under {@code assets/wynnvista/shaders/effects/} drawn over an RGBA texture of the
      * given size, of full floats, or of 8 bits a channel with {@code colour} for one that holds only colours. It
      * gets the noise texture as {@code uNoise} and the effect's own uniforms from {@link #upload}, but none of
-     * the scene's.
+     * the scene's. With {@code slices} above 1 only that share of its rows is drawn each frame, in turn, for a bake
+     * that changes too slowly for that to be seen; the whole of it is drawn the first time.
      */
-    record Bake(String shader, int width, int height, boolean colour) {
+    record Bake(String shader, int width, int height, boolean colour, int slices) {
         public Bake(String shader, int width, int height) {
-            this(shader, width, height, false);
+            this(shader, width, height, false, 1);
         }
     }
 

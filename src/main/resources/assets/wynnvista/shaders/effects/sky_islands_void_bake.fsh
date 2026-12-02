@@ -7,7 +7,8 @@
 // keep that smooth: their noise is blended from one slice of time to the next here, at full precision, not by the
 // texture filter's 256 steps; and a pixel that the edge of a flat band passes over fades from the one shade to
 // the next over a short stretch of the noise instead of flicking. The field, the stars, the galaxies and the
-// islands keep their shapes.
+// islands keep their shapes. Shooting stars move too fast for a bake drawn a slice a frame, so the effect draws
+// them (meteorAt in sky_islands_void_shape.glsl).
 
 #include "scene.glsl"
 
@@ -37,12 +38,10 @@ const int FLARE_GRID = 24;              // pixels per side of a square that may 
 const float FLARES = 0.10;              // share of them that do
 const int GALAXY_GRID = 96;             // and the same for a spiral galaxy
 const float GALAXIES = 0.18;
-const int METEOR_GRID = 128;            // and for the path of a shooting star
-const float METEORS = 0.35;             // share of those paths in use
-const float METEOR_TIME = 0.0025;       // share of a cycle of the phase a shooting star takes: about 4 seconds
 const int ISLE_GRID = 64;               // pixels per side of a square that may hold one island
 const float ISLE_SHARE[ISLES] = float[](0.30, 0.38, 0.45);  // share of them that do, per layer of islands
-const float DEBRIS = 0.0035;            // share of 3-pixel squares near no island that hold a loose rock
+const float DEBRIS = 0.012;             // share of 3-pixel squares around an island that hold a loose rock
+const float ISLE_REACH = 2.05;          // radii of an island past which nothing of it lies: rocks to 1.6 plus the crag's 0.45
 const float SOFT = 0.3;                 // share of a band, at its end, over which a pixel fades to the next shade
 
 /**
@@ -199,26 +198,6 @@ vec3 deepSky(ivec2 texel, vec2 p) {
         }
     }
 
-    // A shooting star: a short trail that fades behind its head, now and then along one of a few paths.
-    vec3 meteorRandom;
-    ivec2 square = texel / METEOR_GRID;
-    meteorRandom = hash3(vec3(vec2(square), 19.0));
-    if (meteorRandom.x < METEORS) {
-        float cycle = fract(uPhase * 40.0 + meteorRandom.y);
-        if (cycle < METEOR_TIME) {
-            float progress = cycle / METEOR_TIME;
-            vec2 start = vec2(square * METEOR_GRID) + vec2(0.2, 0.7) * float(METEOR_GRID);
-            vec2 heading = normalize(vec2(1.0, -0.55 - 0.6 * meteorRandom.z));
-            vec2 head = start + heading * progress * float(METEOR_GRID) * 0.7;
-            vec2 rel = vec2(texel) - floor(head);
-            float along = -dot(rel, heading);
-            float across = abs(dot(rel, vec2(-heading.y, heading.x)));
-            if (across < 0.75 && along > -0.5 && along < 14.0) {
-                float trail = along < 0.5 ? 1.0 : 0.8 * (1.0 - along / 14.0);
-                colour = mix(colour, STAR_WHITE, trail * smoothstep(1.0, 0.85, progress));
-            }
-        }
-    }
     return colour;
 }
 
@@ -272,16 +251,19 @@ vec4 banks(vec2 p, float scale, float seed, float cover, bool near) {
 }
 
 /**
- * How thick a layer of islands is at a pixel: 0 off any island, rising to 1 in its middle, as isleThickness()
- * reads it. Each square of ISLE_GRID may hold an island, an oval of its own size and turn with a craggy rim; the
- * thickest of those around wins. Loose rocks lie in the open between them.
+ * A level of islands at a pixel, packed as isleAt() in sky_islands_void.fsh unpacks it: how thick it is, 0 off
+ * any island and rising to 15 in its middle, times 16, plus how many pairs of pixels away the nearest island or
+ * rock is at least, up to 15. Each square of ISLE_GRID may hold an island, an oval of its own size and turn with a
+ * craggy rim; the thickest of those around wins. Loose rocks lie in a ring around each island. Nothing of an
+ * island reaches past ISLE_REACH times its radius, so the nearest one is no nearer than that bound.
  */
 float isles(ivec2 texel, vec2 p, int isle) {
     float seed = 23.0 + 7.0 * float(isle);
     int squares = TEXELS / ISLE_GRID;
     ivec2 square = texel / ISLE_GRID;
     float crag = layerFbm(p, 4.0, 0.17 + 0.23 * float(isle), 3) - 0.5;
-    float best = 0.0;
+    float best = -1.0e3;
+    float clear = 30.0;
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             ivec2 other = square + ivec2(x, y);
@@ -292,16 +274,19 @@ float isles(ivec2 texel, vec2 p, int isle) {
             vec2 centre = vec2(other * ISLE_GRID) + mix(vec2(float(ISLE_GRID) * 0.3), vec2(float(ISLE_GRID) * 0.7), r.yz);
             float radius = mix(9.0, 24.0, shape.x * shape.x);
             float turn = shape.y * 6.2832;
-            vec2 offset = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * (vec2(texel) + 0.5 - centre);
+            vec2 from = vec2(texel) + 0.5 - centre;
+            // Stretching the oval only moves its rim inwards, so the bound needs no turn or stretch.
+            clear = min(clear, length(from) - ISLE_REACH * radius - 2.0);
+            vec2 offset = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * from;
             offset.y *= mix(1.0, 1.9, shape.z);
             best = max(best, 1.0 - length(offset) / radius + 0.9 * crag);
         }
     }
-    if (best <= 0.0) {
-        ivec2 rock = texel / 3;
-        if (hash3(vec3(vec2(rock), seed + 0.9)).x < DEBRIS) return 0.3;
-    }
-    return clamp(best, 0.0, 1.0);
+    float thick = best > 0.0 ? max(1.0, floor(best * 15.0 + 0.5)) : 0.0;
+    // A rock: within the ring around an island where 1 - distance / radius + crag is above -0.6, which is inside
+    // ISLE_REACH radii however the crag falls.
+    if (best <= 0.0 && best > -0.6 && hash3(vec3(vec2(texel / 3), seed + 0.9)).x < DEBRIS) thick = 5.0;
+    return (min(thick, 15.0) * 16.0 + clamp(floor(max(clear, 0.0) / 2.0), 0.0, 15.0)) / 255.0;
 }
 
 void main() {
