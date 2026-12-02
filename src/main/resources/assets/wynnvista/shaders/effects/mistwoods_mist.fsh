@@ -69,9 +69,10 @@ float billow(vec3 p) {
 }
 
 /**
- * The mist at p, camera-relative: x its density, 0..1, y how far below its top p is, in blocks, z how far
- * below (positive) or above (negative) its surface, which is the top with the billows on it. `detail` is how
- * much of the shape is worked out: 0 the billows only, 1 the puffs on them, 2 and more the fine fraying.
+ * The mist at p, camera-relative: x how much of it the area lets through, 0..1, y how far below its top p is,
+ * in blocks, z how far below (positive) or above (negative) its surface, which is the top with the billows on
+ * it. `detail` is how much of the shape is worked out: 0 the billows only, 1 the puffs on them, 2 and more the
+ * fine fraying.
  */
 vec3 mist(vec3 p, int detail) {
     float past;
@@ -79,8 +80,10 @@ vec3 mist(vec3 p, int detail) {
     float area = map.a * (1.0 - smoothstep(0.0, SKIRT, past));
     float y = uCameraY + p.y;
     float top = map.r * 255.0;
-    // Nothing of it reaches this high here: no noise needs reading.
-    if (area <= 0.004 || y > top + RISE) return vec3(0.0, 0.0, top - RISE - y);
+    float thin = smoothstep(0.0, 0.3, area);
+    // Nothing of it reaches this high here: no noise needs reading. The surface is about as far below as the
+    // top is.
+    if (area <= 0.004 || y > top + RISE) return vec3(area <= 0.004 ? 0.0 : thin, 0.0, min(top - y, -1.0));
     float spilt = smoothstep(0.0, 0.08, map.g);
 
     // The pattern drifts with the wind and turns over slowly as it goes.
@@ -99,8 +102,31 @@ vec3 mist(vec3 p, int detail) {
         // Fraying only matters at the surface.
         under += WISP * (2.0 * fbm(vec3(place * 16.0, lift * 16.0 - CHURN * uPhase), detail - 1) - 1.0);
     }
-    if (under <= 0.0) return vec3(0.0, 0.0, under);
-    return vec3(smoothstep(0.0, SOFT, under) * smoothstep(0.0, 0.3, area), max(top - y, 0.0), under);
+    return vec3(thin, max(top - y, 0.0), under);
+}
+
+/** The density, 0..1, of what mist() found. */
+float density(vec3 found) {
+    return found.x * smoothstep(0.0, SOFT, found.z);
+}
+
+/** The integral of smoothstep(0, 1, x) from 0 to x. */
+float ramp(float x) {
+    x = max(x, 0.0);
+    return x < 1.0 ? x * x * x * (1.0 - 0.5 * x) : x - 0.5;
+}
+
+/**
+ * The mean density between two samples of mist(), taking the depth below the surface to change evenly from
+ * one to the other. It does not depend on where in the surface's soft edge the samples fall, or on whether
+ * one of them is in clear air.
+ */
+float meanDensity(vec3 a, vec3 b) {
+    float between = b.z - a.z;
+    float shape = abs(between) > 0.01
+            ? SOFT * (ramp(b.z / SOFT) - ramp(a.z / SOFT)) / between
+            : smoothstep(0.0, SOFT, 0.5 * (a.z + b.z));
+    return 0.5 * (a.x + b.x) * shape;
 }
 
 /** Henyey-Greenstein phase function, times 4 pi: 1 for light scattered evenly. */
@@ -114,9 +140,9 @@ float phase(float towards, float g) {
  * billows towards it, each standing for a longer stretch than the one before.
  */
 float sunThrough(vec3 p) {
-    float depth = mist(p + uLightDir * 5.0, 0).x * 8.0
-            + mist(p + uLightDir * 14.0, 0).x * 14.0
-            + mist(p + uLightDir * 34.0, 0).x * 26.0;
+    float depth = density(mist(p + uLightDir * 5.0, 0)) * 8.0
+            + density(mist(p + uLightDir * 14.0, 0)) * 14.0
+            + density(mist(p + uLightDir * 34.0, 0)) * 26.0;
     // Light scattered more than once still comes through where the direct light is long gone.
     return 0.75 * exp(-SHADE * depth) + 0.25 * exp(-0.25 * SHADE * depth);
 }
@@ -165,33 +191,78 @@ void effect() {
     float firstHit = -1.0;
 
     // Steps are short at the surface and inside the mist and long in the clear air above it, where the last
-    // sample tells how far off the surface is.
+    // sample tells how far off the surface is. The mist is gathered over the stretch between each sample and
+    // the one before, and the last sample is on the terrain. So what a pixel gathers does not hang on where
+    // its samples happen to fall: their offset differs from pixel to pixel and stays with the screen, and
+    // anything that followed it would be a grain fixed to the screen, strongest where mist is thin in front
+    // of a block.
     int steps = min(uSteps * 3 / 2, MAX_STEPS);
     float coarse = 48.0 / float(max(steps, 8));
     float climb = max(abs(dir.y), 0.2);
-    float t = span.x + (1.0 + 0.01 * span.x) * coarse * dither(gl_FragCoord.xy);
+    float offset = 0.25 + 0.75 * dither(gl_FragCoord.xy);
+    float t = span.x;
+    float before = t;
+    vec3 last = vec3(0.0, 0.0, -1.0);
+    vec3 lastLit = vec3(0.0);
+    bool lastIn = false;
     for (int i = 0; i < steps; i++) {
-        if (t >= span.y || transmittance < 0.02) break;
-        float least = (1.2 + 0.011 * t) * coarse;
+        int detail = t < 220.0 ? min(uOctaves, 4) : (t < 520.0 ? 2 : 1);
+        vec3 here = mist(rayOrigin + dir * t, detail);
+        if (i > 0 && last.z <= 0.0 && here.z > 0.0 && here.x > 0.004) {
+            // Into the mist: the march goes back to where the surface is and on from there, so the samples
+            // inside are at depths below the surface that are the same for every pixel. The light falls off
+            // within a few blocks of the surface; lit at depths that differed, the mist would be grainy.
+            float a = before;
+            float b = t;
+            float za = last.z;
+            float zb = here.z;
+            for (int k = 0; k < 2; k++) {
+                float m = a + (b - a) * za / (za - zb);
+                here = mist(rayOrigin + dir * m, detail);
+                if (here.z > 0.0) {
+                    b = m;
+                    zb = here.z;
+                } else {
+                    a = m;
+                    za = here.z;
+                }
+            }
+            t = a + (b - a) * za / (za - zb);
+            here.z = 0.01;
+        }
         vec3 p = rayOrigin + dir * t;
-        vec3 here = mist(p, t < 220.0 ? min(uOctaves, 4) : (t < 520.0 ? 2 : 1));
-        float dt = here.z > 0.0 ? 1.6 * least : clamp(-0.7 * here.z / climb, least, 12.0 * least + 4.0);
-        dt = min(dt, span.y - t);
-        float d = here.x * mix(NEAR_CLEAR, 1.0, smoothstep(2.0, NEAR_RANGE, t));
-        if (d > 0.004) {
-            gather(front, colour, transmittance, t, cloudAt);
-            if (firstHit < 0.0) firstHit = t;
+        bool hereIn = here.z > 0.0 && here.x > 0.004;
+        vec3 lit = vec3(0.0);
+        if (hereIn) {
             // The sky's light is lost with depth below the top; the sun's on its way through the billows
             // between here and the sun. Deep in the mist neither is worth the samples.
             float open = exp(-here.y / AMBIENT_DEPTH);
             float direct = transmittance > 0.08 ? sunThrough(p) : 0.0;
-            vec3 lit = sky * mix(0.55, 1.1, open) + sun * direct + night;
+            lit = sky * mix(0.55, 1.1, open) + sun * direct + night;
             lit = mix(lit, biomeFog, uBiomeFog);
-            float alpha = 1.0 - exp(-d * EXTINCTION * dt);
-            colour += transmittance * alpha * lit;
-            transmittance *= 1.0 - alpha;
         }
-        t += dt;
+        if (lastIn || hereIn) {
+            float stretch = t - before;
+            float d = meanDensity(last, here) * mix(NEAR_CLEAR, 1.0, smoothstep(2.0, NEAR_RANGE, 0.5 * (before + t)));
+            float alpha = 1.0 - exp(-d * EXTINCTION * stretch);
+            if (alpha > 0.0005) {
+                float from = last.z > 0.0 ? before : before + stretch * last.z / (last.z - here.z);
+                gather(front, colour, transmittance, from, cloudAt);
+                if (firstHit < 0.0) firstHit = from;
+                colour += transmittance * alpha * (lastIn && hereIn ? 0.5 * (lastLit + lit) : (hereIn ? lit : lastLit));
+                transmittance *= 1.0 - alpha;
+            }
+        }
+        if (t >= span.y || transmittance < 0.02) break;
+        float least = (1.2 + 0.011 * t) * coarse;
+        float dt = here.z > 0.0 ? 1.6 * least : clamp(-0.7 * here.z / climb, least, 12.0 * least + 4.0);
+        // Only the first step is offset: it shifts all that follow.
+        if (i == 0) dt *= offset;
+        before = t;
+        last = here;
+        lastLit = lit;
+        lastIn = hereIn;
+        t = min(t + dt, span.y);
     }
 
     float alpha = 1.0 - transmittance;
