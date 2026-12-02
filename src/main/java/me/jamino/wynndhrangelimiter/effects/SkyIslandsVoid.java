@@ -1,7 +1,7 @@
 package me.jamino.wynndhrangelimiter.effects;
 
 /**
- * The void under the Sky Islands: a pixel-art night sky seen from above, of nebulae, stars and cloud banks in
+ * The void under the Sky Islands: a pixel-art night sky seen from above, of nebulae, cloud banks and islands in
  * layers at their own depths. Placement and timing rules; the look is in the shaders.
  */
 public final class SkyIslandsVoid implements WorldEffect {
@@ -68,7 +68,7 @@ public final class SkyIslandsVoid implements WorldEffect {
 
     /**
      * Shares of the bake drawn in turn, one a frame: the art swirls so slowly that a texel brought up to date every
-     * eighth frame does not show it. What moves fast, the shooting stars, is drawn by the effect itself.
+     * eighth frame does not show it.
      */
     public static final int SLICES = 8;
 
@@ -82,7 +82,7 @@ public final class SkyIslandsVoid implements WorldEffect {
 
     @Override public String id() { return ID; }
     @Override public String name() { return "Void"; }
-    @Override public String description() { return "A pixel-art night sky of nebulae, stars, cloud banks and floating islands under the Sky Islands"; }
+    @Override public String description() { return "A pixel-art night sky of nebulae, cloud banks and floating islands under the Sky Islands"; }
     @Override public String shader() { return "sky_islands_void.fsh"; }
     /** Half resolution would blur the edges of the art's pixels, and a pixel costs one texel per layer anyway. */
     @Override public boolean halfResolution() { return false; }

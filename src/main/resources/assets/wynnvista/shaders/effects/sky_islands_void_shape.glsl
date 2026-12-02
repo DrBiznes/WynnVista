@@ -2,7 +2,7 @@
 // the islands, where each lies, its pixels and its colours. Include after scene.glsl.
 //
 // The void is a painted night sky seen from above: far below the floor of the box a deep layer of dark violet
-// with a nebula of banded gas, stars, flaring stars, a few spiral galaxies and now and then a shooting star; above
+// with a nebula of banded gas and, far apart, a bright star, a spiral galaxy or a planet; above
 // it a veil of pale gas; above that two layers of cloud banks, purple and then pink, drawn in flat bands like
 // pixel art. Each layer is a plane at its own depth, so they slide against each other as the camera moves.
 // Between the layers float three levels of islands, dark against the sky: a flat top and, under it, rock that
@@ -41,32 +41,6 @@ vec3 hash3(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yxz + 33.33);
     return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-const int METEOR_GRID = 128;            // pixels of the deep sky per side of a square that may hold a shooting star's path
-const float METEORS = 0.35;             // share of those paths in use
-const float METEOR_TIME = 0.0025;       // share of a cycle of the phase a shooting star takes: about 4 seconds
-
-/**
- * How much of a shooting star is on a pixel of the deep sky: a short trail that fades behind its head, now and
- * then along one of a few paths. 0 for none.
- */
-float meteorAt(ivec2 texel) {
-    ivec2 square = texel / METEOR_GRID;
-    vec3 random = hash3(vec3(vec2(square), 19.0));
-    if (random.x >= METEORS) return 0.0;
-    float cycle = fract(uPhase * 40.0 + random.y);
-    if (cycle >= METEOR_TIME) return 0.0;
-    float progress = cycle / METEOR_TIME;
-    vec2 start = vec2(square * METEOR_GRID) + vec2(0.2, 0.7) * float(METEOR_GRID);
-    vec2 heading = normalize(vec2(1.0, -0.55 - 0.6 * random.z));
-    vec2 head = start + heading * progress * float(METEOR_GRID) * 0.7;
-    vec2 rel = vec2(texel) - floor(head);
-    float along = -dot(rel, heading);
-    float across = abs(dot(rel, vec2(-heading.y, heading.x)));
-    if (across >= 0.75 || along <= -0.5 || along >= 14.0) return 0.0;
-    float trail = along < 0.5 ? 1.0 : 0.8 * (1.0 - along / 14.0);
-    return trail * smoothstep(1.0, 0.85, progress);
 }
 
 /** How far a layer has drifted, in blocks: the banks with the wind, the rest hardly at all. */

@@ -6,9 +6,8 @@
 // lookups without a seam. The gas, the veil and the banks swirl and mix slowly over time, like paint. Two things
 // keep that smooth: their noise is blended from one slice of time to the next here, at full precision, not by the
 // texture filter's 256 steps; and a pixel that the edge of a flat band passes over fades from the one shade to
-// the next over a short stretch of the noise instead of flicking. The field, the stars, the galaxies and the
-// islands keep their shapes. Shooting stars move too fast for a bake drawn a slice a frame, so the effect draws
-// them (meteorAt in sky_islands_void_shape.glsl).
+// the next over a short stretch of the noise instead of flicking. The field, the few stars, galaxies and planets
+// and the islands keep their shapes.
 
 #include "scene.glsl"
 
@@ -24,7 +23,6 @@ const vec3 GAS[5] = vec3[](vec3(0.231, 0.212, 0.494), vec3(0.310, 0.294, 0.612),
         vec3(0.569, 0.553, 0.878), vec3(0.800, 0.784, 0.988));
 const vec3 STAR_WHITE = vec3(0.96, 0.95, 1.0);
 const vec3 STAR_TEAL = vec3(0.62, 0.90, 0.84);
-const vec3 STAR_PINK = vec3(0.98, 0.78, 0.96);
 // The banks: purple far below, pink nearer, each darkest in its body and lightest along the edge the light is on.
 const vec3 FAR_BANK[4] = vec3[](vec3(0.235, 0.110, 0.380), vec3(0.329, 0.157, 0.490), vec3(0.420, 0.208, 0.596),
         vec3(0.533, 0.290, 0.706));
@@ -33,11 +31,21 @@ const vec3 NEAR_BANK[5] = vec3[](vec3(0.392, 0.157, 0.478), vec3(0.545, 0.220, 0
 const vec3 NEAR_LILAC[5] = vec3[](vec3(0.329, 0.173, 0.510), vec3(0.459, 0.255, 0.651), vec3(0.596, 0.396, 0.808),
         vec3(0.745, 0.592, 0.933), vec3(0.878, 0.788, 0.996));
 
-const float STARS = 0.012;              // share of the deep sky's pixels that hold a star
-const int FLARE_GRID = 24;              // pixels per side of a square that may hold one flaring star
-const float FLARES = 0.10;              // share of them that do
-const int GALAXY_GRID = 96;             // and the same for a spiral galaxy
-const float GALAXIES = 0.18;
+// The few things of their own in the deep sky, placed by hand under the widest gaps between the islands (from the
+// terrain map, sky_islands.png): where each lies along the ground
+// (x and z, in blocks; the deep sky does not drift, so straight below a camera there is what is seen), what it is
+// (0 a bright star, 1 a spiral galaxy, 2 a planet), and its look, as brightStar(), galaxy() and planet() read it.
+const int WONDERS = 4;
+const vec2 WONDER_AT[WONDERS] = vec2[](vec2(1313.0, -4393.0), vec2(1422.0, -4674.0), vec2(959.0, -4621.0),
+        vec2(793.0, -4690.0));
+const int WONDER_KIND[WONDERS] = int[](2, 1, 0, 0);
+const vec3 WONDER_LOOK[WONDERS] = vec3[](vec3(0.9, 0.4, 0.7), vec3(0.0, 0.15, 0.8), vec3(0.8, 0.2, 0.2),
+        vec3(0.3, 0.9, 0.8));
+const float WONDER_REACH = 40.0;        // pixels from its middle past which nothing of one is drawn
+// A planet's colours, dark side to lit: dusty rose, teal, and pale gold.
+const vec3 PLANETS[9] = vec3[](vec3(0.30, 0.13, 0.30), vec3(0.62, 0.32, 0.55), vec3(0.93, 0.66, 0.82),
+        vec3(0.10, 0.22, 0.30), vec3(0.24, 0.52, 0.58), vec3(0.62, 0.90, 0.86),
+        vec3(0.30, 0.22, 0.20), vec3(0.66, 0.52, 0.38), vec3(0.98, 0.90, 0.70));
 const int ISLE_GRID = 64;               // pixels per side of a square that may hold one island
 const float ISLE_SHARE[ISLES] = float[](0.12, 0.15, 0.18);  // share of them that do, per layer of islands
 const float DEBRIS = 0.012;             // share of 3-pixel squares around an island that hold a loose rock
@@ -110,27 +118,63 @@ float bands(float v, float from, float to, float steps) {
     return floor(clamp((v - from) / (to - from), 0.0, 0.999) * steps) / (steps - 1.0);
 }
 
-/** Offset of this pixel from the nearest pixel picked in the squares of `grid` around it, and that square's hash. */
-vec2 nearestPicked(ivec2 texel, int grid, float share, float seed, out vec3 random) {
-    ivec2 square = texel / grid;
-    vec2 best = vec2(1.0e4);
-    random = vec3(0.0);
-    for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
-            ivec2 other = square + ivec2(x, y);
-            ivec2 wrapped = (other + TEXELS / grid) % (TEXELS / grid);
-            vec3 r = hash3(vec3(vec2(wrapped), seed));
-            if (r.x >= share) continue;
-            // Kept off the square's edges so that a shape reaching out of it is not cut by the third square over.
-            vec2 at = vec2(other * grid) + floor(mix(vec2(float(grid) * 0.25), vec2(float(grid) * 0.75), r.yz));
-            vec2 offset = vec2(texel) - at;
-            if (dot(offset, offset) < dot(best, best)) {
-                best = offset;
-                random = r;
-            }
-        }
+/**
+ * A bright star at offset d from its middle, in pixels: a white or teal pixel with a cross of fading arms and,
+ * for some, a faint ring. Colour and how much of it covers the pixel.
+ */
+vec4 brightStar(vec2 d, vec3 look) {
+    float arm = 4.0 + floor(look.x * 4.0);
+    vec2 a = abs(d);
+    float glow = 0.0;
+    if (a.x + a.y < 0.5) glow = 1.0;
+    else if (min(a.x, a.y) < 0.5 && max(a.x, a.y) <= arm) glow = 0.95 - 0.65 * max(a.x, a.y) / arm;
+    else if (a.x < 1.5 && a.y < 1.5) glow = 0.55;
+    else if (a.x + a.y < 2.5 && min(a.x, a.y) < 1.5) glow = 0.25;
+    if (look.y < 0.4 && abs(length(d) - (arm + 2.5)) < 0.5) glow = max(glow, 0.3);
+    return vec4(look.z < 0.65 ? STAR_WHITE : STAR_TEAL, glow);
+}
+
+/** A spiral galaxy at offset d: a tilted disc with two arms, in a few shades of lilac. */
+vec4 galaxy(vec2 d, vec3 look) {
+    float turn = look.y * 6.2832;
+    vec2 r = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d;
+    r.y /= 0.42;
+    float radius = length(r) / (14.0 + 10.0 * look.z);
+    if (radius >= 1.0) return vec4(0.0);
+    float arms = 0.5 + 0.5 * cos(2.0 * atan(r.y, r.x) - 9.0 * radius);
+    float light = (1.0 - radius) * (0.35 + 0.65 * arms) + 0.6 * smoothstep(0.25, 0.0, radius);
+    float level = bands(light, 0.25, 0.95, 5.0);
+    return level > 0.0 ? vec4(mix(vec3(0.62, 0.45, 0.88), vec3(0.97, 0.93, 1.0), level), 0.35 + 0.65 * level) : vec4(0.0);
+}
+
+/**
+ * A planet at offset d: a disc lit from one side in three flat shades with a thin bright rim on that side, and
+ * on some a tilted ring that passes in front of it below and behind it above.
+ */
+vec4 planet(vec2 d, vec3 look) {
+    float size = 6.0 + 6.0 * look.x;
+    int hue = int(look.y * 2.999) * 3;
+    vec2 q = d / size;
+    float turn = (look.z - 0.5) * 1.2;
+    vec2 tilted = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d / size;
+    float ringAt = length(vec2(tilted.x, tilted.y / 0.28));
+    bool ringed = look.z > 0.45;
+    bool onRing = ringed && ringAt > 1.45 && ringAt < 1.85;
+    vec4 ring = vec4(PLANETS[hue + 1] * 0.5 + 0.35, 0.85);
+    float r = length(q);
+    if (r < 1.0) {
+        // The ring's near half hides the disc.
+        if (onRing && tilted.y > 0.0) return ring;
+        vec3 normal = vec3(q, sqrt(1.0 - r * r));
+        float lit = dot(normal, normalize(vec3(-0.6, 0.5, 0.62)));
+        int shade = lit > 0.55 ? 2 : lit > 0.05 ? 1 : 0;
+        vec3 colour = PLANETS[hue + shade];
+        if (r > 0.86 && lit > 0.3) colour = mix(colour, vec3(1.0), 0.35);
+        // A band across it, a shade darker.
+        if (abs(q.y + 0.25 * q.x - 0.15) < 0.12 && shade > 0) colour = PLANETS[hue + shade - 1];
+        return vec4(colour, 1.0);
     }
-    return best;
+    return onRing ? ring : vec4(0.0);
 }
 
 /** The deep sky at one of its pixels. */
@@ -155,47 +199,14 @@ vec3 deepSky(ivec2 texel, vec2 p) {
     colour = mix(colour, GAS[3], smoothstep(0.92, 0.935, ridge) * thick);
     colour = mix(colour, GAS[4], smoothstep(0.96, 0.975, ridge) * thick);
 
-    // Stars: single pixels, more of them in the gas, in three colours, a few twinkling.
-    vec3 random = hash3(vec3(vec2(texel), 3.0));
-    if (random.x < STARS * (0.6 + 1.4 * where)) {
-        vec3 tint = random.y < 0.70 ? STAR_WHITE : random.y < 0.85 ? STAR_TEAL : STAR_PINK;
-        float twinkle = random.z < 0.08 ? 0.8 + 0.2 * sin(6.2832 * (uPhase * 200.0 + random.z * 9.0)) : 1.0;
-        colour = mix(colour, tint, (0.55 + 0.45 * fract(random.z * 7.0)) * twinkle);
-    }
-
-    // Flaring stars: a bright pixel with a cross of fading arms; now and then a ring around it as well.
-    vec3 flareRandom;
-    vec2 d = nearestPicked(texel, FLARE_GRID, FLARES, 7.0, flareRandom);
-    if (d.x < 1.0e3) {
-        float arm = 2.0 + floor(flareRandom.y * 4.0);
-        vec2 a = abs(d);
-        float glow = 0.0;
-        if (a.x + a.y < 0.5) glow = 1.0;
-        else if (min(a.x, a.y) < 0.5 && max(a.x, a.y) <= arm) glow = 0.9 - 0.6 * max(a.x, a.y) / arm;
-        else if (a.x < 1.5 && a.y < 1.5) glow = 0.45;
-        if (flareRandom.z < 0.25) {
-            float ring = abs(length(d) - (arm + 2.0));
-            if (ring < 0.5) glow = max(glow, 0.3);
-        }
-        vec3 tint = flareRandom.z < 0.6 ? STAR_WHITE : STAR_TEAL;
-        colour = mix(colour, tint, glow);
-    }
-
-    // Spiral galaxies: a tilted disc with two arms, in a few shades of lilac.
-    vec3 galaxyRandom;
-    d = nearestPicked(texel, GALAXY_GRID, GALAXIES, 11.0, galaxyRandom);
-    if (d.x < 1.0e3) {
-        float turn = galaxyRandom.y * 6.2832;
-        vec2 r = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d;
-        r.y /= 0.42;
-        float size = 9.0 + 8.0 * galaxyRandom.z;
-        float radius = length(r) / size;
-        if (radius < 1.0) {
-            float arms = 0.5 + 0.5 * cos(2.0 * atan(r.y, r.x) - 9.0 * radius);
-            float light = (1.0 - radius) * (0.35 + 0.65 * arms) + 0.6 * smoothstep(0.25, 0.0, radius);
-            float level = bands(light, 0.25, 0.95, 5.0);
-            if (level > 0.0) colour = mix(colour, mix(vec3(0.62, 0.45, 0.88), vec3(0.97, 0.93, 1.0), level), 0.35 + 0.65 * level);
-        }
+    // Here and there under the void, one thing of its own: a bright star, a spiral galaxy or a planet.
+    for (int i = 0; i < WONDERS; i++) {
+        vec2 at = mod(WONDER_AT[i], PERIOD) / LAYER_CELL[0];
+        vec2 d = mod(vec2(texel) - floor(at) + float(TEXELS / 2), float(TEXELS)) - float(TEXELS / 2);
+        if (max(abs(d.x), abs(d.y)) > WONDER_REACH) continue;
+        vec3 look = WONDER_LOOK[i];
+        vec4 wonder = WONDER_KIND[i] == 0 ? brightStar(d, look) : WONDER_KIND[i] == 1 ? galaxy(d, look) : planet(d, look);
+        colour = mix(colour, wonder.rgb, wonder.a);
     }
 
     return colour;

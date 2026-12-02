@@ -70,7 +70,6 @@ vec4 layerAt(int layer, vec3 dir, vec3 dirX, vec3 dirY) {
     vec2 perPixel = max(abs(dirX.xz * planeDistance(dirX, depth) - at), abs(dirY.xz * planeDistance(dirY, depth) - at)) / cell;
     vec2 coord = mod(uNoiseOrigin + at - layerDrift(layer), float(TEXELS) * cell) / cell;
     vec4 art = artAt(layer, coord, perPixel);
-    if (layer == 0) art.rgb = mix(art.rgb, vec3(0.96, 0.95, 1.0), meteorAt(ivec2(coord)));
     float slant = 1.0 / -dir.y - 1.0;
     float footprint = 1.0 / max(perPixel.x, perPixel.y);
     float murk = 1.0 - exp(-MURK * depth * slant) * smoothstep(BLUR, SHARP, footprint);
