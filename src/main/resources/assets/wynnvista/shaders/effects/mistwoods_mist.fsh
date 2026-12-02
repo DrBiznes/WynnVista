@@ -11,7 +11,7 @@
 
 #include "scene.glsl"
 
-uniform sampler2D uTerrainMap;  // r: height of the mist's top, g: how far past a wall spilt mist is, 0..1, b: outside the mist, how far off it is, in half blocks, a: the mist's outline
+uniform sampler2D uTerrainMap;  // r: height of the mist's top, g: up to CALM_SHARE how near a wall is, above it how far past the wall spilt mist is, b: outside the mist, how far off it is, in half blocks, a: the mist's outline
 uniform vec4 uMap;              // xy: the map's corner, camera-relative, zw: its size in blocks
 uniform float uCameraY;
 uniform vec2 uNoiseOrigin;      // the camera's place within one repeat of the noise pattern, in blocks
@@ -34,8 +34,12 @@ const float PUFF = 5.0;                 // and the puffs on them, some 15 blocks
 const float WISP = 3.5;                 // blocks the fine noise frays the surface by
 const float SOFT = 10.0;                // blocks below the surface over which the mist reaches its full density
 const float FUZZ = 10.0;                // blocks above the surface at which its haze begins
-const float SPILL_BILLOW = 0.3;         // share of the billows left in mist that has spilt over a wall
+const float CALM_SHARE = 0.25;          // of the map's green: up to it, how near a wall is; the rest, how far past it
+const float SPILL_BILLOW = 0.3;         // share of the billows left in mist at a wall and in mist that has spilt over one
 const float SPILL_GAP = 16.0;           // blocks the top of spilt mist is lowered by between its tongues
+const float SPILL_VEIL = 0.5;           // share of spilt mist that is missing between its tongues
+const float SPILL_DENSE = 3.0;          // times the body's density that spilt mist has
+const float FALL_GRAIN = 0.08;          // noise repeats from a wall to the far end of the mist spilt over it
 const float EXTINCTION = 0.075;         // per block of full mist
 const float SHADE = 0.032;              // the same for the sun's light on its way through the mist
 const float AMBIENT_DEPTH = 20.0;       // blocks below the top at which the sky's light is down to 1/e
@@ -44,12 +48,13 @@ const float NEAR_RANGE = 80.0;          // blocks over which it returns to full
 const float FAR = 1300.0;               // blocks of ray marched at most
 const float MAX_OPACITY = 0.98;
 const int MAX_STEPS = 72;
-const float SKIRT = 56.0;               // blocks past the map's sides over which the mist runs on and thins out
+const float SKIRT = 56.0;               // blocks past the map's south side over which the mist runs on and thins out
 
 const float PERIOD = 2048.0;            // blocks per repeat of the noise; one of its cells is 64 blocks at scale 1
 const vec2 WIND = vec2(-3.0, 1.0);      // noise repeats the mist drifts per uPhase: 1 block a second, down the valley
 const float CHURN = 12.0;               // noise repeats the billows turn over through per uPhase; a whole number
 const float TONGUES = 8.0;              // and the tongues of spilt mist change through; a whole number
+const float POUR = 19.0;                // and those tongues run away from the wall through: 1.5 blocks a second; a whole number
 
 const vec3 MIST = vec3(0.89, 0.94, 0.90);           // pale sage, the colour the woods' own fog has in daylight, a little greyer
 const float FOG_FLOOR = 0.12;           // the least brightness WynnIris gives the biome's fog
@@ -64,7 +69,10 @@ const float SKY_ABOVE = 0.3;            // sine of the elevation of the sky the 
 const float KNEE = 0.65;                // brightness up to which the light is left as it is
 const float WHITE = 0.95;               // the brightness it rolls off towards
 
-/** The map at `at`, in blocks from its corner; in `past` how far outside the map that is. */
+/**
+ * The map at `at`, in blocks from its corner; in `past` how far outside the map that is. Only on the map's
+ * south side is there mist, which runs on from there into the wastelands.
+ */
 vec4 mistMap(vec2 at, out float past) {
     vec2 inside = clamp(at, vec2(0.5), uMap.zw - 0.5);
     past = length(at - inside);
@@ -92,9 +100,9 @@ float slack = 0.0;
  */
 vec3 mist(vec3 p, int detail) {
     slack = 0.0;
-    float past;
-    vec4 map = mistMap(p.xz - uMap.xy, past);
-    float area = map.a * (1.0 - smoothstep(0.0, SKIRT, past));
+    float outside;
+    vec4 map = mistMap(p.xz - uMap.xy, outside);
+    float area = map.a * (1.0 - smoothstep(0.0, SKIRT, outside));
     float y = uCameraY + p.y;
     float top = map.r * 255.0;
     float thin = smoothstep(0.0, 0.3, area);
@@ -105,7 +113,11 @@ vec3 mist(vec3 p, int detail) {
     // Nothing of it reaches this high here: no noise needs reading. The surface is about as far below as the
     // top is.
     if (y > top + RISE) return vec3(thin, 0.0, top - y);
-    float spilt = smoothstep(0.0, 0.08, map.g);
+    // At a wall the mist lies calm, so that it does not stand over the wall in billows as a cliff; past the
+    // wall it has spilt over it.
+    float calm = smoothstep(0.0, CALM_SHARE, map.g);
+    float past = clamp((map.g - CALM_SHARE) / (1.0 - CALM_SHARE), 0.0, 1.0);
+    float spilt = smoothstep(0.0, 0.08, past);
 
     // The pattern drifts with the wind and turns over slowly as it goes.
     vec2 place = (uNoiseOrigin + p.xz) / PERIOD - WIND * uPhase;
@@ -113,13 +125,24 @@ vec3 mist(vec3 p, int detail) {
     float swell = noise(vec3(place, 0.31));
     float big = billow(vec3(place * 2.0, lift * 2.0 + 0.5));
     float mid = billow(vec3(place * 4.0 + 0.37, lift * 4.0));
-    float shape = (0.65 * big + 0.35 * mid) * mix(1.0, SPILL_BILLOW, spilt);
-    // Spilt mist goes over the wall in tongues that come and go, not as a curtain.
-    float tongue = noise(vec3(place * 4.0, 0.67 + TONGUES * uPhase));
-    float gap = spilt * (1.0 - smoothstep(0.3, 0.6, tongue)) * (SPILL_GAP * (0.4 + map.g));
+    float shape = 0.65 * big + 0.35 * mid;
+    // Spilt mist goes over the wall in tongues that come and go and run on away from the wall, not as a
+    // curtain.
+    float tongue = noise(vec3(place * 4.0, 0.67 + TONGUES * uPhase))
+            * (0.6 + 0.8 * noise(vec3(place * 8.0, 0.23 + FALL_GRAIN * past - POUR * uPhase)));
+    float between = 1.0 - smoothstep(0.3, 0.6, tongue);
+    // Less the further it has come: there it lies on the ground, a few blocks deep, and a gap as deep as at
+    // the wall would leave nothing of it.
+    float gap = spilt * between * (SPILL_GAP * (1.0 - 0.8 * past));
     slack = gap;
-    float under = top + SWELL * (2.0 * swell - 1.0) * (1.0 - spilt) + BILLOW * (2.0 * shape - 0.9) - gap - y;
-    if (detail >= 1) under += PUFF * (2.0 * billow(vec3(place * 8.0 + 0.11, lift * 8.0)) - 0.8);
+    // And thinner between the tongues, so a high fall is strands of mist and not a slab.
+    // Spilt mist is a few blocks deep where the body is a hundred, and with the body's density it could not
+    // be seen at all.
+    thin *= mix(1.0, SPILL_DENSE, spilt) * (1.0 - SPILL_VEIL * spilt * between);
+    // The billows as a whole are damped, about the level they stand on: damping the noise alone, as was done
+    // for spilt mist until 2026-12-01, lowered the surface by 5 to 12 blocks, under the top of the wall.
+    float under = top + SWELL * (2.0 * swell - 1.0) * (1.0 - calm) + BILLOW * (2.0 * shape - 0.9) * mix(1.0, SPILL_BILLOW, calm) - gap - y;
+    if (detail >= 1) under += PUFF * (2.0 * billow(vec3(place * 8.0 + 0.11, lift * 8.0)) - 0.8) * mix(1.0, 0.5, calm);
     if (detail >= 2 && under > -FUZZ - WISP && under < SOFT + WISP) {
         // Fraying only matters at the surface.
         under += WISP * (2.0 * fbm(vec3(place * 16.0, lift * 16.0 - CHURN * uPhase), detail - 1) - 1.0);

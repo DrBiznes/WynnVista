@@ -30,12 +30,6 @@ public final class MistwoodsMist implements WorldEffect {
     public static final double FLOOR_Y = 36;
     public static final double RISE = 24;
 
-    /**
-     * Blocks past the map's sides the mist runs on for, thinning out. The map ends at z -465 in the south, some
-     * 40 blocks short of the wall to the wastelands, which could not be recorded.
-     */
-    public static final double SKIRT = 56;
-
     /** Blocks from the box, along the ground, beyond which the mist is not drawn. */
     public static final double REACH = 1400;
 
@@ -55,8 +49,16 @@ public final class MistwoodsMist implements WorldEffect {
      */
     public static final double FOG_EASE = 0.4;
 
-    private static final Bounds BOUNDS = new Bounds(MAP_MIN_X - SKIRT, FLOOR_Y, MAP_MIN_Z - SKIRT,
-            MAP_MIN_X + MAP_SIZE_X + SKIRT, TOP_Y + RISE, MAP_MIN_Z + MAP_SIZE_Z + SKIRT);
+    /**
+     * Blocks past the map's south side the mist runs on for, thinning out. The map ends at z -465, some 40
+     * blocks short of the wall to the wastelands, which could not be recorded; the mist goes on over that wall
+     * and a little into the wastelands, which no player can reach: barriers stand at the wall. On the map's
+     * other sides there is no mist.
+     */
+    public static final double SKIRT = 56;
+
+    private static final Bounds BOUNDS = new Bounds(MAP_MIN_X, FLOOR_Y, MAP_MIN_Z,
+            MAP_MIN_X + MAP_SIZE_X, TOP_Y + RISE, MAP_MIN_Z + MAP_SIZE_Z + SKIRT);
 
     /** How far the camera is in a biome's fog, 0..1, and when that was last worked out. */
     private float inFog;

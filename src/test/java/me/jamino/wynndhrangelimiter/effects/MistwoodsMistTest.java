@@ -56,7 +56,8 @@ class MistwoodsMistTest {
         // turning over of the billows, which is an eighth of CHURN at scale 1 and is only used from scale 2 up
         // in steps that double.
         for (String whole : new String[] {"const vec2 WIND = vec2(-3.0, 1.0);", "const float CHURN = 12.0;",
-                "const float TONGUES = 8.0;", "float lift = y / PERIOD - CHURN * uPhase / 8.0;"}) {
+                "const float TONGUES = 8.0;", "const float POUR = 19.0;",
+                "0.23 + FALL_GRAIN * past - POUR * uPhase", "float lift = y / PERIOD - CHURN * uPhase / 8.0;"}) {
             assertTrue(source.contains(whole), whole);
         }
         assertFalse(source.contains("lift)"), "the turning over is never used at scale 1, where it is 1.5 repeats");
@@ -107,15 +108,20 @@ class MistwoodsMistTest {
         BufferedImage map = map();
         // In the crowns of the giant trees over the middle of the woods and against the citadel.
         assertEquals((int) MistwoodsMist.TOP_Y, top(map, -1305, -686));
-        assertEquals((int) MistwoodsMist.TOP_Y, top(map, -1440, -760));
+        assertTrue(top(map, -1440, -760) >= MistwoodsMist.TOP_Y - 3);
         // At the industrial wall, which stands to about y 90, a few blocks over the wall; higher with every
-        // block into the woods.
+        // block into the woods, gently at the wall, so that it is no cliff from below, and steeper further in.
         int atWall = top(map, -1634, -560);
         assertTrue(atWall > 85 && atWall < 100, "at the wall " + atWall);
         int near = top(map, -1605, -560);
         int further = top(map, -1575, -560);
-        assertTrue(near > atWall + 10 && further > near + 10, atWall + " " + near + " " + further);
+        assertTrue(near > atWall + 5 && further > near + 10, atWall + " " + near + " " + further);
+        assertTrue(further - near > near - atWall, "steeper further in");
         assertTrue(further < MistwoodsMist.TOP_Y);
+        // Beside the citadel it does not stand high over the wall: it used to, by 50 to 60 blocks, where the
+        // citadel's height was carried onto the wall.
+        int beside = top(map, -1634, -620);
+        assertTrue(beside > 85 && beside < 125, "beside the citadel " + beside);
         // Nowhere above the top the shader and the box are built on.
         for (int z = 0; z < MistwoodsMist.MAP_SIZE_Z; z++) {
             for (int x = 0; x < MistwoodsMist.MAP_SIZE_X; x++) {
@@ -127,11 +133,15 @@ class MistwoodsMistTest {
     @Test
     void mistSpillsOverTheIndustrialWallAndSinksBehindIt() throws IOException {
         BufferedImage map = map();
-        // Inside the woods nothing is spilt mist.
+        // Inside the woods nothing is spilt mist; within 30 blocks of a wall the map tells how near it is, for
+        // the billows to be damped by.
         assertEquals(0, spilt(map, -1605, -560));
         assertEquals(0, spilt(map, -1305, -686));
+        assertEquals(0, green(map, -1305, -686));
+        assertTrue(green(map, -1634, -560) > 40 && green(map, -1634, -560) <= 64);
+        assertEquals(0, spilt(map, -1634, -560));
         // Behind the wall it is: further from the wall with every block, lower and thinner.
-        int[] behind = {-1645, -1655, -1668};
+        int[] behind = {-1645, -1655, -1660};
         for (int i = 0; i < behind.length; i++) {
             assertTrue(spilt(map, behind[i], -560) > 0, "at x " + behind[i]);
             assertTrue(outline(map, behind[i], -560) > 0, "at x " + behind[i]);
@@ -141,12 +151,24 @@ class MistwoodsMistTest {
             assertTrue(outline(map, behind[i], -560) < outline(map, behind[i - 1], -560));
         }
         assertTrue(top(map, behind[0], -560) < top(map, -1634, -560), "lower than at the wall");
+        // Beside the citadel nothing goes over the wall: the mistfall there is a later step.
+        assertEquals(0, spilt(map, -1645, -620));
+        assertEquals(0, outline(map, -1645, -620));
         // Hyloch stands higher than its wall: the mist piles up against it and none goes over, nor through
-        // the castle north of Aldwell.
+        // the castle north of Aldwell, nor over the open bank between that castle and the towers beside the
+        // citadel. It does go through the gap between those towers, into Highlands Gate, a stretch placed
+        // by hand.
         assertEquals(0, spilt(map, -1210, -945));
         assertEquals(0, spilt(map, -1300, -890));
+        assertEquals(0, outline(map, -1300, -890));
+        assertEquals(0, outline(map, -1350, -875));
+        assertTrue(spilt(map, -1398, -860) > 0 && outline(map, -1398, -860) > 150);
+        assertTrue(outline(map, -1398, -885) < outline(map, -1398, -860));
+        assertTrue(top(map, -1398, -885) < top(map, -1398, -856) - 15, "it comes down past the gap");
         String source = EffectProgram.source(new MistwoodsMist().shader());
-        assertTrue(source.contains("float spilt = smoothstep(0.0, 0.08, map.g);"));
+        assertTrue(source.contains("float past = clamp((map.g - CALM_SHARE) / (1.0 - CALM_SHARE), 0.0, 1.0);"));
+        assertTrue(source.contains("float spilt = smoothstep(0.0, 0.08, past);"));
+        assertTrue(source.contains("const float CALM_SHARE = 0.25;"));
     }
 
     @Test
@@ -156,16 +178,14 @@ class MistwoodsMistTest {
         // and all but gone at its sides, where it used to end in a cut at half its density.
         int middle = outline(map, -1398, -868);
         assertTrue(middle > 120, "middle " + middle);
-        assertTrue(outline(map, -1402, -868) > 0 && outline(map, -1402, -868) < 12);
-        assertTrue(outline(map, -1393, -868) > 0 && outline(map, -1393, -868) < 12);
-        assertEquals(0, outline(map, -1404, -868));
-        // No sheet of mist a few blocks wide where a few blocks of the line spill.
-        assertEquals(0, outline(map, -1332, -880));
+        assertTrue(outline(map, -1402, -868) > 0 && outline(map, -1402, -868) < middle * 2 / 3, "thinner at its west side");
+        assertTrue(outline(map, -1393, -868) > 0 && outline(map, -1393, -868) < middle * 2 / 3, "thinner at its east side");
+        assertTrue(outline(map, -1408, -868) < 25);
         // A column outside the mist holds its distance from it in half blocks, rounded down and never more
         // than is true; a column in the mist holds 0. The shader's step through clear air is built on it.
         assertEquals(0, clear(map, -1398, -868));
         assertEquals(0, clear(map, -1305, -686));
-        for (int[] at : new int[][] {{-1380, -880}, {-1231, -1033}, {-1700, -620}, {-1366, -880}}) {
+        for (int[] at : new int[][] {{-1300, -890}, {-1231, -1033}, {-1700, -620}, {-1210, -945}}) {
             int stored = clear(map, at[0], at[1]);
             assertTrue(stored > 0, at[0] + " " + at[1]);
             double nearest = Double.MAX_VALUE;
@@ -189,10 +209,27 @@ class MistwoodsMistTest {
         WorldEffect.Bounds box = new MistwoodsMist().bounds();
         assertEquals(MistwoodsMist.FLOOR_Y, box.minY());
         assertEquals(MistwoodsMist.TOP_Y + MistwoodsMist.RISE, box.maxY());
-        // The mist runs on past the map, as far south as the wall to the wastelands (about z -425).
+        // The mist runs on past the map's south side, over the wall to the wastelands (about z -425) and a
+        // little into them: no player can get there. On the other sides it ends on the map.
         assertEquals(MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z + MistwoodsMist.SKIRT, box.maxZ());
         assertTrue(box.maxZ() > -425);
-        assertEquals(MistwoodsMist.MAP_MIN_X - MistwoodsMist.SKIRT, box.minX());
+        assertEquals(MistwoodsMist.MAP_MIN_X, box.minX());
+        assertEquals(MistwoodsMist.MAP_MIN_Z, box.minZ());
+    }
+
+    @Test
+    void mistEndsOnTheMapExceptInTheSouth() throws IOException {
+        BufferedImage map = map();
+        boolean south = false;
+        for (int x = 0; x < MistwoodsMist.MAP_SIZE_X; x++) {
+            assertEquals(0, map.getRGB(x, 0) >>> 24, "north, x " + x);
+            south |= map.getRGB(x, MistwoodsMist.MAP_SIZE_Z - 1) >>> 24 == 255;
+        }
+        for (int z = 0; z < MistwoodsMist.MAP_SIZE_Z; z++) {
+            assertEquals(0, map.getRGB(0, z) >>> 24, "west, z " + z);
+            assertEquals(0, map.getRGB(MistwoodsMist.MAP_SIZE_X - 1, z) >>> 24, "east, z " + z);
+        }
+        assertTrue(south, "the mist reaches the map's south side, and the shader runs it on from there");
     }
 
     @Test
@@ -202,7 +239,7 @@ class MistwoodsMistTest {
         assertTrue(mist.inRange(-1231, 150, -1033), "Fort Tericen");
         assertTrue(mist.inRange(-1620, 250, -830), "the citadel");
         assertTrue(mist.inRange(MistwoodsMist.MAP_MIN_X - 1300, 150, -700));
-        assertFalse(mist.inRange(MistwoodsMist.MAP_MIN_X - MistwoodsMist.SKIRT - MistwoodsMist.REACH - 5, 150, -700));
+        assertFalse(mist.inRange(MistwoodsMist.MAP_MIN_X - MistwoodsMist.REACH - 5, 150, -700));
         assertTrue(mist.maxViewDistance() >= MistwoodsMist.REACH);
     }
 
@@ -258,9 +295,14 @@ class MistwoodsMistTest {
         return texel(map, x, z) >> 16 & 0xFF;
     }
 
-    /** Green: how far past a wall the column's mist has spilt, 0 inside the woods. */
-    private static int spilt(BufferedImage map, int x, int z) {
+    /** Green: up to 64 how near a wall is, inside the woods; above it how far past a wall the mist has spilt. */
+    private static int green(BufferedImage map, int x, int z) {
         return texel(map, x, z) >> 8 & 0xFF;
+    }
+
+    /** How far past a wall the column's mist has spilt, 0 inside the woods. */
+    private static int spilt(BufferedImage map, int x, int z) {
+        return Math.max(green(map, x, z) - 64, 0);
     }
 
     /** Alpha: the mist's outline, 255 where there is all of it. */

@@ -14,10 +14,10 @@ Seen in the fixture runs `mw1-*` to `mw7-*`: it reads as a sheet of tinted glass
 ## Decided (2026-12-01)
 
 1. **Height.** The mist goes up into the crowns of the giant trees. The biome's fog is on everywhere inside the woods, platforms included, so from outside the mist has to cover the same space.
-2. **Rim.** The mist piles up against the citadel's ring wall and the eastern mountains. It may spill over the low walls (the industrial wall towards Timasca, the wall and castles towards Hyloch) if it goes over the top of the wall and down its far side. It must never pass through a wall.
+2. **Rim.** The mist piles up against the citadel's ring wall and the eastern mountains. It may spill over the low walls (see 5) (the industrial wall towards Timasca, the wall and castles towards Hyloch) if it goes over the top of the wall and down its far side. It must never pass through a wall.
 3. **Cover.** From outside and above it hides the forest floor and the lower trees. To be tuned later.
 4. **Where it is seen.** From outside the woods and from above the canopy. For a camera inside the biome's fog the effect is faded out and the biome's fog takes over.
-5. **Dropped for now.** The mistfalls and the flow around the trunks. The body comes first.
+5. **Mistfalls** (decided 2026-12-01, in place of "dropped for now"; not built yet, see step 3 under "Next steps"). Mist pours over the industrial wall and down its far side towards Timasca, most of it beside the citadel, and on Hyloch's side through the gate between the two towers beside the citadel, into Highlands Gate. Over the top of a wall and down its far side is allowed; through a wall never is. Still dropped for now: the flow around the trunks.
 6. **Fruma zone.** Later. See below.
 
 ## The biome's fog (what the effect must respect)
@@ -48,14 +48,14 @@ What shipped games do for a body of low cloud or valley mist seen from outside i
 
 On the branch `mistwoods-restart`, from master. Described in [WORLD_EFFECTS.md](WORLD_EFFECTS.md), "Mistwoods mist", and [TERRAIN_MASKS.md](TERRAIN_MASKS.md), "Mistwoods map".
 
-- The map: the top-height field, the outline, the spill over the industrial wall, each outside column's distance from the mist.
+- The map: the top-height field, the outline, the spills over the industrial wall and through Highlands Gate, how near a wall a column is, each outside column's distance from the mist.
 - The shader: the eroded body with billows, the sun's light through the mist, steps that shorten at the surface, the hand-over to the biome's fog.
 - The march is free of grain and dots on the live server, with and without a shader pack (judged by the maintainer, 2026-12-01): no grain that stays with the screen, crests that fade into the air, and spilt mist without dots along its sides.
 
 Differences from the approach above:
 
 - **No new noise texture.** The billows are made from the noise texture that exists, as the distance of its value from the middle, which is 0 along creases and rounded between them. A Perlin-Worley texture would need a second 3D texture in the effect pass; it is the next thing to try if the billows are too soft.
-- **Hardly any spill on Hyloch's side.** Hyloch stands higher than its wall and the castles there are not walls, so by the map's rule (lower, open ground behind a wall) nothing goes over them, and the mist piles up against them. The one place the rule lets it over is 10 blocks between the two towers beside the citadel, into Highlands Gate.
+- **Hardly any spill on Hyloch's side by the rule.** Hyloch stands higher than its wall and the castles there are not walls, so by the map's rule (lower ground behind a wall) nothing goes over them, and the mist piles up against them. The one place it goes over there is placed by hand: the 10 blocks between the two towers beside the citadel, into Highlands Gate. That gate is where Hyloch's mistfall is to be (decided 2026-12-01).
 - **The colour is a constant**, not the biome's fog colour: the client knows that only inside the biome. It is a little greyer than the sage first chosen (0.89, 0.94, 0.90), which read as mint once the sky's blue was taken out of the light.
 
 ## Next steps (decided 2026-12-01)
@@ -63,15 +63,23 @@ Differences from the approach above:
 In this order:
 
 1. **Light and colour.** How the mist is lit and what colour it has, by day, at sunset and at night, with and without a shader pack. First pass done (2026-12-01): no clipped tops without a pack, the same look under all supported packs in the fixture (see WORLD_EFFECTS.md, "Mistwoods mist", Light). Not yet seen on the live server. How light reaches into the mist for a camera inside it does not matter: the effect is only seen from outside and goes out inside the biome's fog.
-2. **Borders and spills.** Where the mist ends and where it goes over, above all around Timasca and along the industrial district's border wall, towards the south-east border. Also how the mist behaves where it stands against the citadel, which is far higher than it, as the citadel's wall comes to the two low borders beside it: Hyloch's side and the industrial side.
-3. **Compatibility patches.** What is specific to the pairing of WynnVista and Wynn-Photon, on either side.
-4. **Performance and culling** (added 2026-12-01; last, after the patches, so that it is measured on the final look of the mist). The aim is to pay for the march only where the mist can be seen:
+2. **Borders and spills.** Where the mist ends and where it goes over, above all around Timasca and along the industrial district's border wall, towards the south-east border. Also how the mist behaves where it stands against the citadel, which is far higher than it, as the citadel's wall comes to the two low borders beside it: Hyloch's side and the industrial side. First pass done (2026-12-01, fixture only; see WORLD_EFFECTS.md, "Mistwoods mist", Borders and Spills):
+   - **South.** Left as it was (decided 2026-12-01): the mist runs on for 56 blocks past the map's south side, over the wall to the wastelands (about z -425) and a little into them. The wastelands are not playable, barriers stand at the wall, so mist past it is fine for now. A fade before the wall was built and taken out again the same day. The wall is not in the mask and not in the LOD cache either, so its height could not be measured; ending the mist at it would need its line and height from the live server.
+   - **Beside the citadel.** The mist stood 50 to 60 blocks over the industrial wall there. It now comes down to the wall as it does along the rest of it.
+   - **Along the walls.** No cliff: the top rises from a wall by 0.35 blocks per block and steeper further in, the billows are damped within 30 blocks of a wall, and the outline comes on over 8 blocks.
+   - **Spills.** Lobes that go round the ends of their stretch of wall, in place of a square; no stretch under 24 blocks unless placed by hand.
+   - **Spilt mist can be seen.** It is three times as dense as the body, and damping the billows no longer lowers the surface: spilt mist used to lie 5 to 12 blocks lower than the map put it, under the top of the wall it came over.
+   - **Left alone.** The pour through Highlands Gate, and the east and south-east mountains.
+   - Open: the look on the live server; the check under Complementary Reimagined and BSL, which is run once the borders are final (so far: no pack and Wynn-Photon).
+3. **Mistfalls and mistpools** (added 2026-12-01; not built). The mistfalls of "Decided", 5: beside the citadel the mist is held higher than the industrial wall and pours over it into Timasca, and on Hyloch's side it pours through the gate between the two towers beside the citadel and on down the road behind it. Both were tried on 2026-12-01 and left out of the border pass: the map tool has what they need (`MIST_EASE`, and a height, reach and depth for each stretch of `MIST_FALLS`), switched off. As tried, the industrial fall stood 9 to 17 blocks over the wall and buried the buildings behind it, and the gate's was a straight stream as wide as the gate, 85 blocks long (fixture runs `mwx4-*`, `mwg7-*`, `mwq-wynn-*`). The mistpools: low floor mist, less than a block deep, that lies on the ground past the borders of the woods and spreads out from them, above all at the foot of the mistfalls and near the gates: the step from the high walls of mist to the land around the woods. The map already knows where mist goes over and how far past the wall a column is; what is missing is a layer that follows the ground itself, which the march does not have (its mist is everything under one surface, down to y 36).
+4. **Compatibility patches.** What is specific to the pairing of WynnVista and Wynn-Photon, on either side.
+5. **Performance and culling** (added 2026-12-01; last, after the patches, so that it is measured on the final look of the mist). The aim is to pay for the march only where the mist can be seen:
    - **Only inside Fruma.** Fruma is ringed by a huge mountain border, so from outside it the mist is not in view and nothing of it should be drawn or marched. This needs the polygon test on the camera's position from "Fruma zone" below, with a short fade at the border. This is the largest saving and comes first.
    - **Out of view inside Fruma.** Skip the pass when the mist's volume (its map rectangle and top height) is outside the view frustum, or the camera is too far for it to show, and when the hand-over to the biome's fog is fully faded out.
    - **Cheaper where it is cheap.** Per-pixel early outs for rays that miss the volume, a cap on steps by distance, and the half-resolution path used wherever it does not show.
    - **Measure.** Frame time before and after in the fixture and on the live server, with and without a shader pack, in the three places that matter: inside the biome's fog, above the canopy, and outside the mist. Nothing here may change how the mist looks inside its view.
 
-Not placed in that order: the hand-over at the biome's border, which has not been judged yet; the mistfalls and the flow around the trunks, if wanted; the rest of the Fruma zone (hiding the other effects of the map for a camera in Fruma).
+Not placed in that order: the hand-over at the biome's border, which has not been judged yet; the flow around the trunks, if wanted; the rest of the Fruma zone (hiding the other effects of the map for a camera in Fruma).
 
 ## Fruma zone (later)
 
@@ -79,4 +87,4 @@ World effects of Fruma are to be seen only from inside Fruma, and for a camera i
 
 - `EffectRegion` asks whether an effect's anchor is inside the LOD mask's rectangles; `VisibilityMask` holds at most eight axis-aligned rectangles. Fruma's eastern border is a ridge that runs diagonally, so the zone needs a polygon.
 - Planned: a polygon test on the camera's position, with a short fade, in `EffectRegion`. The polygon's corners are not chosen yet.
-- The mist's culling (step 4 under "Next steps") needs this same test, so the polygon is built there first, for the mist; the other effects can use it afterwards.
+- The mist's culling (step 5 under "Next steps") needs this same test, so the polygon is built there first, for the mist; the other effects can use it afterwards.
