@@ -231,7 +231,7 @@ class MistwoodsMistTest {
         }
         String source = EffectProgram.source(new MistwoodsMist().shader());
         assertTrue(source.contains("return textureLod(uTerrainMap, inside / vec2(uMap.z, 2.0 * uMap.w), 0.0);"));
-        assertTrue(source.contains("texelFetch(uTerrainMap, ivec2(column) + ivec2(0, int(uMap.w)), 0).rg;"));
+        assertTrue(source.contains("textureLod(uTerrainMap, vec2(inside.x, inside.y + uMap.w) / vec2(uMap.z, 2.0 * uMap.w), 0.0).rgb;"));
         assertTrue(source.contains("const float POOL_DRIFT = 8.0;"));
     }
 

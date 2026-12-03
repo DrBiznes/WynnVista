@@ -260,6 +260,9 @@ MIST_POOL_SOURCE = 0.12     # share of spilt mist above which a column feeds a p
 MIST_POOL_FLOOR = 28        # no pool on ground lower than this: FLOOR in mistwoods_mist.fsh, the bottom of the effect's box
 MIST_POOL_LOW = (5, 2)      # a pool lies only on ground no more than the second number of blocks higher than the lowest
                             # within the first: not on a roof, a wall or a tree
+MIST_POOL_PLANT = (2, 7, 2)  # a column is a plant on the ground, not ground, where within the first number of blocks
+                            # around it the column with this many lower ones (counted from 0) is lower by at most the third
+MIST_POOL_EVEN = 2          # blocks the ground under a pool is averaged over, twice, among low columns
 MIST_POOL_LINE = (1.0, 0.3)  # how much of a pool there is at spilt mist that came over the north line and the west:
                             # Timasca is built up to the wall, and the pools are Hyloch's
 
@@ -524,8 +527,18 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     # Mistpools: from every column of spilt mist a pool spreads over the ground, losing a share of itself with
     # every block it goes, less from the foot of a mistfall, and a larger share with every block the ground
     # rises: it runs down a slope freely, round a house and not onto its roof. `floor` is the top of each
-    # column's highest block that is not a leaf, which is the ground wherever the pool can be seen from above.
-    floor = wood_top.astype(np.float32) + 1
+    # column's highest block that is not a leaf, which is the ground wherever the pool can be seen from above,
+    # less what stands on the ground: the mask holds every block that is drawn, and around Highlands Gate a
+    # third of the columns end in grass or a flower, one or two blocks over the ground. A column that stands
+    # that much over the lower third of the 25 around it is taken for one of those. With the plant as the
+    # ground, the pool stood a block higher on every such column, as a box of mist around each plant (live
+    # server, 2026-12-02). A lone block on the ground is taken for a plant too, and then stands out of the
+    # pool, and the upper edge of a step in the ground moves in by a block.
+    around = np.lib.stride_tricks.sliding_window_view(np.pad(wood_top, MIST_POOL_PLANT[0], mode="edge"),
+                                                      (2 * MIST_POOL_PLANT[0] + 1,) * 2).reshape(size_z, size_x, -1)
+    under = np.partition(around, MIST_POOL_PLANT[1], axis=-1)[..., MIST_POOL_PLANT[1]]
+    plant = (wood_top > under) & (wood_top <= under + MIST_POOL_PLANT[2])
+    floor = np.where(plant, under, wood_top).astype(np.float32) + 1
     falls = line_fall
     lowest = floor
     for axis in (0, 1):
@@ -559,9 +572,16 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     out[:size_z, :, 3] = np.round(area * 255)
     # For a ray on its way through clear air: how far it can go before it may meet mist. Rounded down.
     out[:size_z, :, 2] = np.floor(2 * distance_to(out[:size_z, :, 3] > 0, MIST_CLEAR))
-    # The floor only where there is a pool: elsewhere it would be most of the file.
-    out[size_z:, :, 0] = np.where(pool > 0, np.clip(floor, 0, 255), 0)
+    # What a pool lies on is not each column's own ground but the ground evened out, among the low columns
+    # only: mist lies level, over a step in the ground as a slope and not as a step of its own, and what stands
+    # on the ground stands in it. With each column's own ground the pool had an edge at every block (live
+    # server, 2026-12-02). In whole blocks and, in blue, the rest: the two add up, so the texture's filtering
+    # holds for the sum. Only where a pool is or is beside: elsewhere it would be most of the file.
+    bed = np.clip(blur_within(floor, low, MIST_POOL_EVEN), MIST_POOL_FLOOR, 255)
+    bed = np.where(box_blur(pool > 0, 1) > 0, bed, 0)
+    out[size_z:, :, 0] = np.floor(bed)
     out[size_z:, :, 1] = np.round(pool * 255)
+    out[size_z:, :, 2] = np.round((bed - np.floor(bed)) * 255)
     out[size_z:, :, 3] = 255
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -8,14 +8,14 @@
 // through the mist, so the hollows between them are in shade.
 //
 // Past the borders, around where mist has come over a wall, mistpools lie on the ground: mist under a block
-// deep. The march cannot draw that: it is shaded on the terrain the pixel shows, from the ground's height in
-// the map's second tile.
+// deep. The march cannot draw that: it is shaded on the terrain the pixel shows, as height fog over the ground
+// the map's second tile holds.
 //
 // Inside the woods the game fogs the view itself, with the biome's fog; as that comes on, this goes out.
 
 #include "scene.glsl"
 
-uniform sampler2D uTerrainMap;  // two tiles, the second under the first. First: r: height of the mist's top, g: up to CALM_SHARE how near a wall is, above it how far past the wall spilt mist is, b: outside the mist, how far off it is, in half blocks, a: the mist's outline. Second: r: height of the ground, g: how much of a mistpool lies on it
+uniform sampler2D uTerrainMap;  // two tiles, the second under the first. First: r: height of the mist's top, g: up to CALM_SHARE how near a wall is, above it how far past the wall spilt mist is, b: outside the mist, how far off it is, in half blocks, a: the mist's outline. Second: r: height of the ground a mistpool lies on, evened out, in whole blocks, b: the rest of it, g: how much of a pool lies on it
 uniform vec4 uMap;              // xy: the map's corner, camera-relative, zw: the size of one tile in blocks
 uniform float uCameraY;
 uniform vec2 uNoiseOrigin;      // the camera's place within one repeat of the noise pattern, in blocks
@@ -67,7 +67,8 @@ const float POOL_DEEP = 0.9;            // blocks a mistpool is deep
 const float POOL_EXTINCTION = 0.7;      // per block of it at the ground: thin seen from above, a veil seen along the ground
 const float POOL_MOST = 0.7;            // the most of the ground it hides
 const float POOL_BACK = 12.0;           // blocks of the ray before the terrain over which it is looked for
-const int POOL_SAMPLES = 6;             // at this many points
+const int POOL_SAMPLES = 8;             // at this many points
+const float POOL_UNDER = 2.5;           // blocks under a pool's surface below which there is none of it: 1.6 under the ground it lies on
 const float POOL_FAR = 260.0;           // blocks from the camera at which it begins to go out: it is a thing seen from near
 const float POOL_DRIFT = 8.0;           // noise repeats its wisps change through per uPhase; a whole number
 
@@ -238,36 +239,47 @@ vec3 rollOff(vec3 lit) {
 }
 
 /**
+ * The mistpool over the block column at `at`, in blocks from the map's corner: x how much of one there is,
+ * 0..1, y the height of its surface. Read filtered, so neither has a step from one column to the next.
+ */
+vec2 poolAt(vec2 at) {
+    vec2 inside = clamp(at, vec2(0.5), uMap.zw - 0.5);
+    vec3 held = textureLod(uTerrainMap, vec2(inside.x, inside.y + uMap.w) / vec2(uMap.z, 2.0 * uMap.w), 0.0).rgb;
+    return vec2(held.g, held.r * 255.0 + held.b + POOL_DEEP);
+}
+
+/**
  * How much of the terrain at `hit`, camera-relative and `reach` blocks along the ray, a mistpool hides, 0..1.
- * A pool is mist POOL_DEEP blocks deep on the ground the map's second tile holds, thinning out upward. That is
- * far too thin for the march, whose mist has no skin and whose steps are longer than the pool is deep, so it
- * is worked out from the terrain: over the last blocks of the ray before it, as far as a pool can be in the
- * ray's way over level ground, the ray's height over the ground is looked up at a few points. So a pool on a
- * lower step of the ground lies in front of the step above it, as mist does, and not on every block's top
- * like snow. Nothing of it is cleared near the camera: it is at the viewer's feet, looked down on, that it is
- * thinnest by itself.
+ * A pool is height fog: mist under a surface POOL_DEEP blocks over the ground as the map's second tile has
+ * it, evened out and without what grows on it, with a density that rises from nothing at the surface to its
+ * full value POOL_DEEP below it. That is far too thin for the march, whose mist has no skin and whose steps
+ * are longer than the pool is deep, so it is worked out from the terrain: the mist the ray has passed through
+ * on its last blocks before the terrain is added up. So whatever stands in a pool, a step in the ground, a
+ * block or a blade of grass, goes into it without an edge, and a pool on lower ground lies in front of what
+ * stands behind it. Nothing of it is cleared near the camera: it is at the viewer's feet, looked down on,
+ * that it is thinnest by itself.
  */
 float pool(vec3 hit, vec3 dir, float reach) {
     vec2 at = hit.xz - uMap.xy;
     if (at.x < 1.0 || at.y < 1.0 || at.x > uMap.z - 1.0 || at.y > uMap.w - 1.0) return 0.0;
-    // Is there a pool about? The column in front of what was hit: seen from the side, the hit is on its edge.
-    vec2 front = at - dir.xz * 0.5;
-    if (textureLod(uTerrainMap, vec2(front.x, front.y + uMap.w) / vec2(uMap.z, 2.0 * uMap.w), 0.0).g <= 0.004) return 0.0;
+    // Is there a pool about? Here, or a little in front of what was hit: seen from the side, the hit is on
+    // the edge of a column that may have none.
+    vec2 here = poolAt(at);
+    if (max(here.x, poolAt(at - dir.xz * 0.75).x) <= 0.004) return 0.0;
     float far = 1.0 - smoothstep(POOL_FAR, 1.5 * POOL_FAR, reach);
     if (far <= 0.0) return 0.0;
-    // LOD terrain is not block for block what the map holds.
-    float loose = 0.3 + 0.004 * reach;
-    float back = min(POOL_DEEP / max(abs(dir.y), 1.0e-3), min(POOL_BACK, reach));
+    // How far back the ray is under the surface: a ray that comes down leaves the mist where it has risen by
+    // as much as the terrain is under the surface, and a little more for a surface that rises towards the
+    // camera; one that comes up from below has been in it all the way.
+    float under = clamp(here.y - (uCameraY + hit.y), 0.0, POOL_UNDER);
+    float back = min(dir.y < 0.0 ? (under + 0.4) / max(-dir.y, 1.0e-3) : POOL_BACK, min(POOL_BACK, reach));
     float through = 0.0;
     for (int i = 0; i < POOL_SAMPLES; i++) {
-        float s = back * (float(i) + 0.5) / float(POOL_SAMPLES);
-        vec3 q = hit - dir * s;
-        vec2 column = clamp(q.xz - uMap.xy, vec2(0.5), uMap.zw - 0.5);
-        vec2 held = texelFetch(uTerrainMap, ivec2(column) + ivec2(0, int(uMap.w)), 0).rg;
-        float over = uCameraY + q.y - held.r * 255.0;
-        if (held.g > 0.0 && over > -1.3 - loose && over < POOL_DEEP + loose) {
-            through += held.g * clamp(1.0 - over / POOL_DEEP, 0.0, 1.0);
-        }
+        vec3 q = hit - dir * (back * (float(i) + 0.5) / float(POOL_SAMPLES));
+        vec2 held = poolAt(q.xz - uMap.xy);
+        float below = held.y - (uCameraY + q.y);
+        // Not in a pit or a cellar far under the ground the map has: the mist lies on that ground.
+        through += held.x * clamp(below / POOL_DEEP, 0.0, 1.0) * (1.0 - smoothstep(POOL_UNDER, POOL_UNDER + 1.0, below));
     }
     through *= back / float(POOL_SAMPLES);
     // It lies in wisps that drift with the wind and come and go.
