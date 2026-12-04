@@ -25,7 +25,11 @@ class SkyIslandsVoidTest {
         String bake = EffectProgram.source(SkyIslandsVoid.SKY.shader());
         assertEquals(SkyIslandsVoid.SKY, effect.bake());
         assertFalse(effect.halfResolution(), "the art's pixels stay sharp");
-        assertTrue(effect.options().isEmpty());
+        assertEquals(java.util.List.of(SkyIslandsVoid.CLOUDS), effect.options());
+        // The clouds switch leaves out the two layers of banks and nothing else.
+        assertTrue(shader.contains("uniform float uClouds;"));
+        int gate = shader.indexOf("if (uClouds > 0.5) {");
+        assertTrue(gate > 0 && shader.indexOf("layerAt(2, dir") > gate && shader.indexOf("layerAt(1, dir") < gate);
         // The bake and the shader agree on the layout: every layer stacked, a texel per pixel of the art.
         String shape = EffectProgram.source("sky_islands_void_shape.glsl");
         assertTrue(shader.contains(shape) && bake.contains(shape));

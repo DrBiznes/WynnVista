@@ -1,5 +1,9 @@
 package me.jamino.wynndhrangelimiter.effects;
 
+import me.jamino.wynndhrangelimiter.ModConfig;
+
+import java.util.List;
+
 /**
  * The void under the Sky Islands: a pixel-art night sky seen from above, of nebulae, cloud banks and islands in
  * layers at their own depths. Placement and timing rules; the look is in the shaders.
@@ -78,12 +82,18 @@ public final class SkyIslandsVoid implements WorldEffect {
      */
     public static final Bake SKY = new Bake("sky_islands_void_bake.fsh", TEXELS, TEXELS * (LAYERS + 1), true, SLICES);
 
+    /** The two layers of cloud banks alone: without them the deep sky, its veil and the islands are still drawn. */
+    public static final EffectOption.Toggle CLOUDS = new EffectOption.Toggle("clouds", "Clouds",
+            "The banks of cloud drifting through the void. Off: the night sky, its nebulae and the floating "
+                    + "islands are still drawn, without the clouds");
+
     private static final Bounds BOUNDS = new Bounds(MIN_X, ABYSS_Y, NORTH_Z, MAX_X, TOP_Y, SOUTH_Z);
 
     @Override public String id() { return ID; }
     @Override public String name() { return "Void"; }
     @Override public String description() { return "A pixel-art night sky of nebulae, cloud banks and floating islands under the Sky Islands"; }
     @Override public String shader() { return "sky_islands_void.fsh"; }
+    @Override public List<EffectOption> options() { return List.of(CLOUDS); }
     /** Half resolution would blur the edges of the art's pixels, and a pixel costs one texel per layer anyway. */
     @Override public boolean halfResolution() { return false; }
     @Override public Bake bake() { return SKY; }
@@ -128,6 +138,7 @@ public final class SkyIslandsVoid implements WorldEffect {
         program.set("uNoiseOrigin", wrap(frame.cameraX()), wrap(frame.cameraZ()));
         program.set("uPhase", phase(frame.worldTime(), frame.tickProgress()));
         program.set("uCloudPhase", cloudPhase(frame.worldTime(), frame.tickProgress()));
+        program.set("uClouds", ModConfig.effectToggle(ID, CLOUDS) ? 1f : 0f);
         program.set("uGlow", Math.max(0, Math.min(1, light.glow())));
     }
 
