@@ -292,7 +292,10 @@ MIST_SPILL_SIDE = 12        # blocks from the end of a stretch that spills over 
 # on the live server, 2026-12-03).
 MIST_SPILL_STANDS = (0, 8)
 MIST_SPILL_GROUND = (6, 3)   # and the blocks that lowest column's height is then averaged over
-MIST_CLEAR = 127            # blocks up to which the map tells how far a column outside the mist is from it
+MIST_SPILL_RIM = 4          # blocks outside spilt mist's outline over which the green channel still counts the blocks past the wall
+MIST_TOP_REST = 8           # of 255 of the outline from which the blue channel holds the rest of the top over whole blocks
+MIST_TOP_NEAR = 72          # blocks from a wall within which it does so inside the woods: the calm mist, and the stretch a fall drains
+MIST_CLEAR = 127           # blocks up to which the map tells how far a column outside the mist is from it
 MIST_BORDER_EVEN = 12       # blocks of line over which the height of what it runs through is averaged
 MIST_SMOOTH = 6             # blocks the top is averaged over, twice, inside the lines
 # Mistpools: mist under a block deep that lies on the ground past the borders, around where mist has come over.
@@ -633,7 +636,13 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     # many blocks past it the column is, full at MIST_SPILL_FAR. One value that runs on across the wall, so the texture's filtering does not mix two meanings.
     # Not where the mist is held higher than the wall beside a castle: there it would be a ramp drawn with a ruler.
     calm = np.where(inside > 0, np.clip(1 - to_wall / MIST_CALM, 0, 1) * line_ease[wall_of], 0)
-    green = np.where(past, MIST_CALM_SHARE + (1 - MIST_CALM_SHARE) * np.clip(gone / MIST_SPILL_FAR, 0, 1), MIST_CALM_SHARE * calm)
+    # The blocks past the wall run on for MIST_SPILL_RIM blocks outside the spilt mist's outline. With 0 there,
+    # the texture's filtering took the count down to 0 across the outline's last block, and where it passed the
+    # few blocks at which a fall's face is still at the wall's top the shader stood a sliver of fall, a tenth of
+    # a block thick and as high as the wall: a thin shaft of mist along the far edge of what lies on the ground,
+    # 25 blocks from the wall (the maintainer on the live server, 2026-12-03).
+    counted = past | ((inside <= 0) & (distance_to(past, MIST_SPILL_RIM + 1) <= MIST_SPILL_RIM))
+    green = np.where(counted, MIST_CALM_SHARE + (1 - MIST_CALM_SHARE) * np.clip(gone / MIST_SPILL_FAR, 0, 1), MIST_CALM_SHARE * calm)
 
     # Mistpools: from every column of spilt mist a pool spreads over the ground, losing a share of itself with
     # every block it goes, less from the foot of a mistfall, and a larger share with every block the ground
@@ -684,6 +693,17 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     out[:size_z, :, 3] = np.round(area * 255)
     # For a ray on its way through clear air: how far it can go before it may meet mist. Rounded down.
     out[:size_z, :, 2] = np.floor(2 * distance_to(out[:size_z, :, 3] > 0, MIST_CLEAR))
+    # In spilt mist and within MIST_TOP_NEAR blocks of a wall, where that is 0, the top is in whole blocks and
+    # the blue holds the rest of it: the two add up, so the texture's filtering holds for the sum. In whole
+    # blocks alone a sloping top was a flight of steps, each a level stretch and a ramp one block long: lines
+    # like a map's contours on spilt mist, whose surface is a skin, and on the calm mist behind a wall, which
+    # has next to no billows (live server, 2026-12-03). Not deeper in the woods, where the billows are 15
+    # blocks high and the rest would be most of the file. Not where there is next to no mist: the shader reads
+    # the blue of a column's own texel as the way to the mist wherever the filtered outline is under 1/255,
+    # and with MIST_TOP_REST of 255 here that cannot be such a texel.
+    exact = (past | ((inside > 0) & (to_wall < MIST_TOP_NEAR))) & (out[:size_z, :, 3] >= MIST_TOP_REST)
+    out[:size_z, :, 0] = np.where(exact, np.floor(top), out[:size_z, :, 0])
+    out[:size_z, :, 2] = np.where(exact, np.round((top - np.floor(top)) * 255), out[:size_z, :, 2])
     # What a pool lies on is not each column's own ground but the ground evened out, among the low columns
     # only: mist lies level, over a step in the ground as a slope and not as a step of its own, and what stands
     # on the ground stands in it. With each column's own ground the pool had an edge at every block (live

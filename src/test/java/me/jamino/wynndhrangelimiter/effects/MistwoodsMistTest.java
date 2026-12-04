@@ -319,9 +319,21 @@ class MistwoodsMistTest {
         assertTrue(outline(map, -1391, -868) > 0 && outline(map, -1391, -868) < middle / 2, "thinner at its east side");
         assertTrue(outline(map, -1410, -862) < 25);
         // A column outside the mist holds its distance from it in half blocks, rounded down and never more
-        // than is true; a column in the mist holds 0. The shader's step through clear air is built on it.
-        assertEquals(0, clear(map, -1398, -868));
+        // than is true. The shader's step through clear air is built on it, read from the column's own texel.
+        // A column of spilt mist, or in the woods within 72 blocks of a wall, holds the rest of its top's
+        // height over whole blocks there: so a sloping top is no flight of steps a block high, each of which
+        // was a line on the smooth mist past a wall and behind it. A column deep in the woods, or with next
+        // to no mist, holds 0: no texel read as a distance holds a height.
         assertEquals(0, clear(map, -1305, -686));
+        int rests = 0;
+        for (int z = MistwoodsMist.MAP_MIN_Z; z < MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z; z++) {
+            for (int x = MistwoodsMist.MAP_MIN_X; x < MistwoodsMist.MAP_MIN_X + MistwoodsMist.MAP_SIZE_X; x++) {
+                if (outline(map, x, z) > 0 && outline(map, x, z) < 8) assertEquals(0, clear(map, x, z), x + " " + z);
+                if (outline(map, x, z) >= 8 && x < -1634 && z > -572 && z < -509 && clear(map, x, z) % 255 != 0) rests++;
+            }
+        }
+        assertTrue(rests > 500, "spilt columns at the industrial wall with a height between whole blocks: " + rests);
+        assertTrue(EffectProgram.source(new MistwoodsMist().shader()).contains("float top = map.r * 255.0 + map.b;"));
         for (int[] at : new int[][] {{-1290, -910}, {-1231, -1033}, {-1700, -620}, {-1250, -960}}) {
             int stored = clear(map, at[0], at[1]);
             assertTrue(stored > 0, at[0] + " " + at[1]);
@@ -336,7 +348,7 @@ class MistwoodsMistTest {
             assertTrue(stored / 2.0 >= Math.min(0.9 * nearest, 126), stored + " for " + nearest);
         }
         String source = EffectProgram.source(new MistwoodsMist().shader());
-        assertTrue(source.contains("-FUZZ - max(0.9 * map.b * 127.5 - 2.0, 0.0) / 1.4"));
+        assertTrue(source.contains("-FUZZ - max(0.9 * texelFetch(uTerrainMap, texel, 0).b * 127.5 - 2.0, 0.0) / 1.4"));
         assertTrue(source.contains("clamp(-0.7 * (here.z + higher + FUZZ) / climb,"));
         assertTrue(source.contains("float climb = max(abs(dir.y), 0.5);"));
     }
@@ -427,9 +439,9 @@ class MistwoodsMistTest {
         return map.getRGB(x - MistwoodsMist.MAP_MIN_X, z - MistwoodsMist.MAP_MIN_Z);
     }
 
-    /** Red: the height of the mist's top over a block column. */
+    /** Red: the height of the mist's top over a block column, with the rest of it, in blue, where the map has it. */
     private static int top(BufferedImage map, int x, int z) {
-        return texel(map, x, z) >> 16 & 0xFF;
+        return (int) Math.round((texel(map, x, z) >> 16 & 0xFF) + (outline(map, x, z) >= 8 ? clear(map, x, z) / 255.0 : 0));
     }
 
     /** Green: up to 64 how near a wall is, inside the woods; above it how far past a wall the mist has spilt. */
@@ -462,7 +474,7 @@ class MistwoodsMistTest {
         return map.getRGB(x - MistwoodsMist.MAP_MIN_X, z - MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z) >> 16 & 0xFF;
     }
 
-    /** Alpha: the mist's outline, 255 where there is all of it. */
+    /** Blue: outside the mist the half blocks to it, in it the rest of the top's height where the map has it, of 255. */
     private static int clear(BufferedImage map, int x, int z) {
         return map.getRGB(x - MistwoodsMist.MAP_MIN_X, z - MistwoodsMist.MAP_MIN_Z) & 0xFF;
     }

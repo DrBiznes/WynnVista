@@ -19,7 +19,7 @@
 
 #include "scene.glsl"
 
-uniform sampler2D uTerrainMap;  // two tiles, the second under the first. First: r: height of the mist's top, past a wall of what lies on the ground there, g: up to CALM_SHARE how near a wall is, above it how many blocks past the wall spilt mist is, full at FALL_FAR, b: outside the mist, how far off it is, in half blocks, a: the mist's outline. Second: r: height of the ground a mistpool lies on, evened out, in whole blocks, b: the rest of it, g: how much of a pool lies on it, a: the height mist came over the nearest wall at
+uniform sampler2D uTerrainMap;  // two tiles, the second under the first. First: r: height of the mist's top, past a wall of what lies on the ground there, in whole blocks where b has the rest, g: up to CALM_SHARE how near a wall is, above it how many blocks past the wall spilt mist is, full at FALL_FAR, b: outside the mist, how far off it is, in half blocks, in it the rest of the top's height near a wall and past it, a: the mist's outline. Second: r: height of the ground a mistpool lies on, evened out, in whole blocks, b: the rest of it, g: how much of a pool lies on it, a: the height mist came over the nearest wall at
 uniform vec4 uMap;              // xy: the map's corner, camera-relative, zw: the size of one tile in blocks
 uniform float uCameraY;
 uniform vec2 uNoiseOrigin;      // the camera's place within one repeat of the noise pattern, in blocks
@@ -167,12 +167,21 @@ vec3 mist(vec3 p, int detail) {
     vec4 map = mistMap(at, outside);
     float area = map.a * (1.0 - smoothstep(0.0, SKIRT, outside));
     float y = uCameraY + p.y;
-    float top = map.r * 255.0;
     float thin = smoothstep(0.0, 0.3, area);
     // Outside the mist's outline its side may be near, as high as the wall it ends at, and the height of its
     // top tells nothing. The map tells how far off it is, less what the map's rounding and filtering may be
-    // out by; the march's step in clear air is at most 1.4 times what is returned above FUZZ.
-    if (area <= 0.004) return vec3(0.0, -1.0, -FUZZ - max(0.9 * map.b * 127.5 - 2.0, 0.0) / 1.4);
+    // out by; the march's step in clear air is at most 1.4 times what is returned above FUZZ. Read from the
+    // one texel `at` is in: filtered, it would be mixed with what the blue holds inside the mist.
+    if (area <= 0.004) {
+        ivec2 texel = ivec2(clamp(at, vec2(0.5), uMap.zw - 0.5));
+        return vec3(0.0, -1.0, -FUZZ - max(0.9 * texelFetch(uTerrainMap, texel, 0).b * 127.5 - 2.0, 0.0) / 1.4);
+    }
+    // The top in whole blocks and, in blue, the rest of it where the map has it: the two add up, so the
+    // filtering holds for the sum. In whole blocks alone, until 2026-12-03, a top that sloped was a flight
+    // of steps a block high, each a level stretch and a ramp one block long, and where the surface is
+    // smooth, on spilt mist and on the calm mist behind a wall, every step was a line on it, like the
+    // contours of a map.
+    float top = map.r * 255.0 + map.b;
     // At a wall the mist lies calm, so that it does not stand over the wall in billows as a cliff; past the
     // wall it has spilt over it, `gone` blocks ago.
     float calm = smoothstep(0.0, CALM_SHARE, map.g);
@@ -253,8 +262,13 @@ vec3 mist(vec3 p, int detail) {
             // that fall with it, and rolls on over the ground.
             ragged = smoothstep(0.0, FALL_RAGGED, drop);
             float deep = 0.5 * gone / (32.0 * STRAND);
-            lump = share.x * (0.6 * noise(vec3(deep, 0.5 * across.y, when * 0.5 + 0.37)) + 0.4 * billow(vec3(2.0 * deep, across.y, when + 0.19)))
-                    + share.y * (0.6 * noise(vec3(0.5 * across.x, deep, when * 0.5 + 0.61)) + 0.4 * billow(vec3(across.x, 2.0 * deep, when + 0.53)));
+            // Plain noise, with no creases: until 2026-12-03 the smaller lumps were billows, whose creases
+            // are softened for billows 30 blocks across and not for lumps of 4. On a sheet with a skin a
+            // crease is a groove a fraction of a block wide. Taken for the cause of the thin rings and wavy
+            // lines the maintainer saw on the face of a fall on the live server, in direct sunlight, which
+            // move with the mist; the fixture did not show them, so this is not confirmed there.
+            lump = share.x * (0.6 * noise(vec3(deep, 0.5 * across.y, when * 0.5 + 0.37)) + 0.4 * noise(vec3(2.0 * deep, across.y, when + 0.19)))
+                    + share.y * (0.6 * noise(vec3(0.5 * across.x, deep, when * 0.5 + 0.61)) + 0.4 * noise(vec3(across.x, 2.0 * deep, when + 0.53)));
         }
         // At the foot of a fall the mist piles up and rolls: what lies on the ground stands higher there, by
         // more the further it fell, in the lumps that came down with it.
