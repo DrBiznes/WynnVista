@@ -2,7 +2,7 @@
 // the islands, where each lies, its pixels and its colours. Include after scene.glsl.
 //
 // The void is a painted night sky seen from above: far below the floor of the box a deep layer of dark violet
-// with a nebula of banded gas and, far apart, a bright star, a spiral galaxy or a planet; above
+// with a nebula of banded gas and, far apart, a bright star or a spiral galaxy; above
 // it a veil of pale gas; above that two layers of cloud banks, purple and then pink, drawn in flat bands like
 // pixel art. Each layer is a plane at its own depth, so they slide against each other as the camera moves.
 // Between the layers float three levels of islands, dark against the sky: a flat top and, under it, rock that
