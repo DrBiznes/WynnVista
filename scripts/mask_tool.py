@@ -258,7 +258,12 @@ MIST_FALLS = ((0, -1407, -1390, 3, 78, 16, 26, 0.75, 80, 0),
               (1, -572, -509, 4.5, 36, 14, 0, 0, 0, 2))
 MIST_LIP_ROWS = (8, 5)
 MIST_FALL_FLAT = 22         # blocks into the woods from a stretch that spills over which the mist's top is level
-MIST_FALL_DRAIN = 1.5       # blocks it rises per block after that, up to what the wall would hold it at without a fall:
+MIST_FALL_STAND = (0, 2.5)  # blocks it stands over the height the mist goes over at, behind such a stretch of the north
+                            # line and of the west: the body has no skin, so with its top at the pool's it looked lower
+                            # behind the industrial wall than the pool on the wall (the maintainer, 2026-12-03)
+MIST_FALL_STAND_OVER = 8    # blocks from the line over which it comes to that: at the wall it is level with the pool
+MIST_FALL_DRAIN = (1.5, 1.2)  # blocks it rises per block after the level stretch, behind the north line and the west (1.5
+                            # until 2026-12-03: too steep behind the industrial wall), up to what the wall would hold it at without a fall:
                             # a fall draws the mist down around itself, not over the whole of the woods
 MIST_FALL_WIDEN = (6, 25)   # blocks of wall past the end of a mistfall its mist has spread to, the second number of
                             # blocks past the wall: a fall is wider at its foot than at its lip
@@ -498,20 +503,24 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     # No higher on a cell than the mist can stand there by the rise from every other wall's cell (see below):
     # what pours over a wall is what stands at it, not more.
     walls = np.nonzero(line_wall)[0]
-    # Behind a mistfall the top is level for MIST_FALL_FLAT blocks, a pool that the fall drains, and then rises
+    # Behind a mistfall the top is level for MIST_FALL_FLAT blocks, a pool that the fall drains, MIST_FALL_STAND
+    # over the height it goes over at save right at the wall, and then rises
     # by MIST_FALL_DRAIN per block until it is where the wall would hold it without the fall. So the fall
     # draws the mist down around itself only: with the gate between the towers at y 80 and the plain rise from
     # there, the mist stood 40 blocks lower against the citadel, 100 blocks away.
     flat = (MIST_FALL_FLAT * flow * line_fall)[walls]
+    stand = (np.array(MIST_FALL_STAND, np.float32)[line_of] * flow * line_fall)[walls]
+    drain = np.array(MIST_FALL_DRAIN, np.float32)[line_of][walls]
     drains = np.where(line_fall, 0, np.inf)[walls]
 
-    def allowed(away: np.ndarray) -> np.ndarray:
+    def allowed(away: np.ndarray, standing: bool = True) -> np.ndarray:
         """The height each wall cell (rows) lets the mist's top stand at, `away` blocks from it."""
         plain = line_plain[walls, None] + (MIST_BORDER_RISE + 0.5 * MIST_BORDER_STEEPEN * away) * away
-        return np.minimum(plain, line_held[walls, None] + drains[:, None] + MIST_FALL_DRAIN * (away - flat[:, None]).clip(0))
+        return np.minimum(plain, line_held[walls, None] + drains[:, None] + standing * stand[:, None] * smooth_step(away / MIST_FALL_STAND_OVER)
+                          + drain[:, None] * (away - flat[:, None]).clip(0))
 
     apart = np.hypot(line_z[walls, None] - line_z[None, walls], line_x[walls, None] - line_x[None, walls])
-    line_held[walls] = np.where(line_ends[walls] > 0, line_held[walls], np.minimum(line_held[walls], allowed(apart).min(axis=0)))
+    line_held[walls] = np.where(line_ends[walls] > 0, line_held[walls], np.minimum(line_held[walls], allowed(apart, False).min(axis=0)))
     # Spilt mist reaches further where it comes over higher, and not equally far everywhere, so that its far
     # edge is not a line drawn beside the wall.
     line_reach = (np.where(line_fan >= 0, line_far, np.where(line_fall, line_far, MIST_SPILL_REACH)
