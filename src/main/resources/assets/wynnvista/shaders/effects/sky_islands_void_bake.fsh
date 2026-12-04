@@ -13,6 +13,8 @@
 
 #include "sky_islands_void_shape.glsl"
 
+uniform float uClouds;          // 0 with the void's clouds off: their two layers are left empty, not painted
+
 layout(location = 0) out vec4 fragColor;
 
 // The deep sky, after the palette of a pixel-art nebula: a dark indigo field, purple towards one side, the gas in
@@ -271,6 +273,7 @@ void main() {
     vec2 p = (vec2(texel) + 0.5) / float(TEXELS);
     if (layer == 0) fragColor = vec4(deepSky(texel, p), 1.0);
     else if (layer == 1) fragColor = veil(p);
+    else if ((layer == 2 || layer == 3) && uClouds < 0.5) fragColor = vec4(0.0);
     else if (layer == 2) fragColor = banks(p, 1.0, 0.15, 0.60, false);
     else if (layer == 3) fragColor = banks(p, 1.0, 0.55, 0.61, true);
     else fragColor = vec4(isles(texel, p, 0), isles(texel, p, 1), isles(texel, p, 2), 1.0);

@@ -30,6 +30,9 @@ class SkyIslandsVoidTest {
         assertTrue(shader.contains("uniform float uClouds;"));
         int gate = shader.indexOf("if (uClouds > 0.5) {");
         assertTrue(gate > 0 && shader.indexOf("layerAt(2, dir") > gate && shader.indexOf("layerAt(1, dir") < gate);
+        // and the bake leaves those layers empty instead of painting banks nobody sees.
+        assertTrue(bake.contains("uniform float uClouds;"));
+        assertTrue(bake.contains("else if ((layer == 2 || layer == 3) && uClouds < 0.5) fragColor = vec4(0.0);"));
         // The bake and the shader agree on the layout: every layer stacked, a texel per pixel of the art.
         String shape = EffectProgram.source("sky_islands_void_shape.glsl");
         assertTrue(shader.contains(shape) && bake.contains(shape));
