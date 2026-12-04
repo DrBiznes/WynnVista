@@ -126,10 +126,10 @@ class MistwoodsMistTest {
         assertEquals((int) MistwoodsMist.TOP_Y, top(map, -1305, -686));
         assertTrue(top(map, -1440, -760) >= MistwoodsMist.TOP_Y - 3);
         // At the industrial wall's mistfall, whose walkway is at y 73 to 75, a few blocks over the walkway
-        // and under the top of the chain-link fence that stands on it to y 79, which is no wall to the mist;
+        // and about as high as the chain-link fence that stands on it to y 79, which is no wall to the mist;
         // higher with every block into the woods, past the level stretch behind the fall.
         int atWall = top(map, -1630, -560);
-        assertTrue(atWall >= 76 && atWall <= 79, "at the wall " + atWall);
+        assertTrue(atWall >= 78 && atWall <= 81, "at the wall " + atWall);
         assertTrue(Math.abs(top(map, -1620, -560) - atWall) <= 2, "level behind the fall");
         int near = top(map, -1605, -560);
         int further = top(map, -1575, -560);
@@ -177,7 +177,7 @@ class MistwoodsMistTest {
         // That stretch, the high wall from z -572 south to the bend, is the industrial wall's mistfall: the
         // mist lies on the walkway there, to y 77. North of it, beside the citadel, is Timasca's main gate,
         // which stays clear: nothing goes over.
-        assertTrue(top(map, -1634, -545) >= 76 && top(map, -1634, -545) <= 79, "over the wall " + top(map, -1634, -545));
+        assertTrue(top(map, -1634, -545) >= 78 && top(map, -1634, -545) <= 81, "over the wall " + top(map, -1634, -545));
         assertTrue(outline(map, -1645, -545) > 200);
         for (int z = -630; z <= -590; z += 10) {
             assertTrue(outline(map, -1645, z) <= 1, "at z " + z);
@@ -221,14 +221,14 @@ class MistwoodsMistTest {
         assertEquals(38, blocksPast(map, -1670, -545), 2);
         assertEquals(34, blocksPast(map, -1200, -965), 2);
         // The second tile's alpha is the height the mist came over the wall at: what its top is at the wall,
-        // the same all the way down the fall, and a few blocks over the wall's walkway, under the top of
+        // the same all the way down the fall, and a few blocks over the wall's walkway, about as high as
         // the fence on it.
         for (int x = -1670; x <= -1645; x += 5) {
             assertEquals(top(map, -1634, -545), lip(map, x, -545), 2, "at x " + x);
         }
-        assertTrue(lip(map, -1650, -545) >= 76 && lip(map, -1650, -545) <= 79, "lip " + lip(map, -1650, -545));
+        assertTrue(lip(map, -1650, -545) >= 78 && lip(map, -1650, -545) <= 81, "lip " + lip(map, -1650, -545));
         // The fall is thin on the wall and turns to spray as it comes down.
-        assertTrue(source.contains("const float LIP_DENSE = 2.5;"));
+        assertTrue(source.contains("const float LIP_DENSE = 4.0;"));
         // What is under the face of a fall is falling mist, also where the map laid mist on a wall's face.
         assertTrue(source.contains("float inFall = max(smoothstep(-2.0, 2.0, falling - bank), 1.0 - smoothstep(0.0, FOOT, foot));"));
         // The pool on the wall is not thinned around a camera that is above it.

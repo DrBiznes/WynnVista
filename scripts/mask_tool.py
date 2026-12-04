@@ -240,10 +240,12 @@ MIST_EASE_HEAD = 6
 # walkway is at y 73 to 75 under a parapet to y 79, the mist stood to y 87 to 91, and between the two towers,
 # where the line's height is the towers', to y 100 over a road at y 63: a pillar. The gate is given its
 # height: over the arch between the towers, at y 77.
+# The industrial wall's pool is 5.5 blocks deep, to the top of the fence (3.5 until later on 2026-12-03: too thin
+# on the wall, the maintainer on the live server).
 MIST_FALLS = ((0, -1407, -1390, 3, 78, 16, 26, 0.75, 80),
               (0, -1368, -1334, 3, 54, 14, 0, 0, 0),
               (0, -1216, -1186, 3, 54, 14, 0, 0, 0),
-              (1, -572, -520, 2.5, 56, 14, 0, 0, 0))
+              (1, -572, -520, 4.5, 56, 14, 0, 0, 0))
 MIST_LIP_ROWS = (8, 5)
 MIST_FALL_FLAT = 22         # blocks into the woods from a stretch that spills over which the mist's top is level
 MIST_FALL_DRAIN = 1.5       # blocks it rises per block after that, up to what the wall would hold it at without a fall:

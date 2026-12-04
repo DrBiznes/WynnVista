@@ -46,7 +46,7 @@ const float CALM_SHARE = 0.25;          // of the map's green: up to it, how nea
 const float SPILL_BILLOW = 0.3;         // share of the billows left in mist at a wall
 const float SPILL_DENSE = 3.0;          // times the body's density that spilt mist has
 const float FALL_DENSE = 7.0;           // and where it is falling: a sheet that lies against a wall's face is 3 to 5 blocks thick
-const float LIP_DENSE = 2.5;            // and on the wall it goes over, where it lies as a thin pool before it falls
+const float LIP_DENSE = 4.0;            // and on the wall it goes over, where it lies as a thin pool before it falls
 const float LIP_DEEP = 7.0;             // blocks below the lip at which it has its full density
 // A mistfall: mist that has gone over a wall. It crosses the wall's top level, plunges down its far side as a
 // sheet and runs on over the ground behind.
