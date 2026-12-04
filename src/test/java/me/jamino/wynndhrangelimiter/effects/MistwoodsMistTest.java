@@ -164,7 +164,10 @@ class MistwoodsMistTest {
         assertEquals(6, blocksPast(map, -1638, -546), 1);
         assertTrue(EffectProgram.source(new MistwoodsMist().shader()).contains("const float LIP = 7.0;"));
         // Behind the wall it is: further from the wall with every block, lower and thinner.
-        int[] behind = {-1645, -1655, -1660};
+        // It ends some 25 blocks past the line, at the foot of the wall's face (38 until 2026-12-03: its far end
+        // lay under a house).
+        int[] behind = {-1645, -1650, -1655};
+        assertEquals(0, outline(map, -1665, -560));
         for (int i = 0; i < behind.length; i++) {
             assertTrue(spilt(map, behind[i], -560) > 0, "at x " + behind[i]);
             assertTrue(outline(map, behind[i], -560) > 0, "at x " + behind[i]);
@@ -178,7 +181,13 @@ class MistwoodsMistTest {
         // mist lies on the walkway there, to y 77. North of it, beside the citadel, is Timasca's main gate,
         // which stays clear: nothing goes over.
         assertTrue(top(map, -1634, -545) >= 78 && top(map, -1634, -545) <= 81, "over the wall " + top(map, -1634, -545));
-        assertTrue(outline(map, -1645, -545) > 200);
+        assertTrue(outline(map, -1645, -545) > 160);
+        // The fall runs on to the wall's corner at the bend, z -508, as deep on the wall there as along it,
+        // and not onto the house on stilts 25 blocks from the wall, whose roof is at y 89: what lies there
+        // lies on the ground under it.
+        assertTrue(outline(map, -1645, -512) > 160, "at the wall's end " + outline(map, -1645, -512));
+        assertEquals(lip(map, -1650, -545), lip(map, -1650, -512), 1);
+        assertTrue(top(map, -1662, -510) < 60, "at the house " + top(map, -1662, -510));
         for (int z = -630; z <= -590; z += 10) {
             assertTrue(outline(map, -1645, z) <= 1, "at z " + z);
             assertTrue(outline(map, -1660, z) <= 1, "at z " + z);
@@ -218,7 +227,7 @@ class MistwoodsMistTest {
         assertTrue(source.contains("const float FALL_FAR = 96.0;"));
         assertEquals(13, blocksPast(map, -1645, -560), 1.5);
         assertEquals(23, blocksPast(map, -1655, -560), 1.5);
-        assertEquals(38, blocksPast(map, -1670, -545), 2);
+        assertEquals(23, blocksPast(map, -1655, -545), 2);
         assertEquals(34, blocksPast(map, -1200, -965), 2);
         // The second tile's alpha is the height the mist came over the wall at: what its top is at the wall,
         // the same all the way down the fall, and a few blocks over the wall's walkway, about as high as
@@ -234,6 +243,9 @@ class MistwoodsMistTest {
         // The pool on the wall is not thinned around a camera that is above it.
         assertTrue(source.contains("mix(LIP_NEAR, 2.5, smoothstep(1.0, LIP_ABOVE, uCameraY - lip))"));
         assertTrue(source.contains("spray = inFall * smoothstep(SPRAY_FROM, SPRAY_FULL, drop);"));
+        // The spray stays by the wall: some 10 blocks out, where it was 14.
+        assertTrue(source.contains("const float SPRAY_OUT = 0.2;"));
+        assertTrue(source.contains("const float SPRAY_SKIN = 1.6;"));
         assertTrue(source.contains("billows *= 1.0 - POOL_FLAT * pooled;"));
         // The map's top past a wall is what lies on the ground there, under the lip: the fall between the two
         // is the shader's, which keeps it level over the wall and lets it plunge behind.
