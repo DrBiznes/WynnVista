@@ -55,11 +55,26 @@ class MistwoodsMistTest {
         // Everything the shader multiplies uPhase by is a whole number of noise repeats: the wind, and the
         // turning over of the billows, which is an eighth of CHURN at scale 1 and is only used from scale 2 up
         // in steps that double.
+        // A mistfall's patterns run with it: a whole number of repeats where they are read at once, half and
+        // twice that speed, and the fraying that tumbles down its face.
         for (String whole : new String[] {"const vec2 WIND = vec2(-3.0, 1.0);", "const float CHURN = 12.0;",
-                "const float TONGUES = 8.0;", "const float POUR = 19.0;",
-                "0.23 + FALL_GRAIN * past - POUR * uPhase", "float lift = y / PERIOD - CHURN * uPhase / 8.0;"}) {
+                "const float RUN = 100.0;", "const float TUMBLE = 300.0;",
+                "float when = age / 64.0 - RUN * uPhase;", "y * 16.0 / PERIOD + TUMBLE * uPhase",
+                "float lift = y / PERIOD - CHURN * uPhase / 8.0;"}) {
             assertTrue(source.contains(whole), whole);
         }
+        String[] uses = source.split("when \\*");
+        assertTrue(uses.length > 4);
+        for (int i = 1; i < uses.length; i++) {
+            assertTrue(uses[i].startsWith(" 0.5 ") || uses[i].startsWith(" 2.0)"), "a pattern at" + uses[i].substring(0, 5) + " times the run");
+        }
+        // Along the wall they repeat a whole number of times in one repeat of the noise's place, which jumps
+        // by one when the camera passes x 0 or z 0.
+        assertTrue(source.contains("const float STRAND = 4.0;"));
+        assertTrue(source.contains("vec2 across = (uNoiseOrigin + p.xz) / (32.0 * STRAND);"));
+        assertEquals(0, MistwoodsMist.NOISE_PERIOD % (32 * 4 * 2));
+        // One repeat of those patterns is 64 seconds of a cycle of 6400.
+        assertEquals(6400.0, MistwoodsMist.CYCLE_TICKS / 20.0);
         assertFalse(source.contains("lift)"), "the turning over is never used at scale 1, where it is 1.5 repeats");
         assertTrue(source.contains("lift * 2.0") && source.contains("lift * 4.0") && source.contains("lift * 8.0")
                 && source.contains("lift * 16.0"));
@@ -110,10 +125,11 @@ class MistwoodsMistTest {
         // In the crowns of the giant trees over the middle of the woods and against the citadel.
         assertEquals((int) MistwoodsMist.TOP_Y, top(map, -1305, -686));
         assertTrue(top(map, -1440, -760) >= MistwoodsMist.TOP_Y - 3);
-        // At the industrial wall, which stands to about y 90, a few blocks over the wall; higher with every
-        // block into the woods, gently at the wall, so that it is no cliff from below, and steeper further in.
+        // At the industrial wall's mistfall, whose parapet stands to y 79, a few blocks over the parapet;
+        // higher with every block into the woods, past the level stretch behind the fall.
         int atWall = top(map, -1634, -560);
-        assertTrue(atWall > 85 && atWall < 100, "at the wall " + atWall);
+        assertTrue(atWall > 78 && atWall < 86, "at the wall " + atWall);
+        assertTrue(Math.abs(top(map, -1620, -560) - atWall) <= 2, "level behind the fall");
         int near = top(map, -1605, -560);
         int further = top(map, -1575, -560);
         assertTrue(near > atWall + 5 && further > near + 10, atWall + " " + near + " " + further);
@@ -155,7 +171,7 @@ class MistwoodsMistTest {
         // That stretch, the high wall from z -572 south to the bend, is the industrial wall's mistfall: the
         // mist stands up to 7 blocks over the wall there, 3 more than over other walls. North of it, beside the citadel, is Timasca's main gate,
         // which stays clear: nothing goes over.
-        assertTrue(top(map, -1634, -545) >= 87, "over the wall " + top(map, -1634, -545));
+        assertTrue(top(map, -1634, -545) >= 79 && top(map, -1634, -545) <= 84, "over the wall " + top(map, -1634, -545));
         assertTrue(outline(map, -1645, -545) > 200);
         for (int z = -630; z <= -590; z += 10) {
             assertTrue(outline(map, -1645, z) <= 1, "at z " + z);
@@ -171,17 +187,51 @@ class MistwoodsMistTest {
         assertTrue(outline(map, -1350, -880) > 0 && outline(map, -1350, -880) < outline(map, -1350, -868));
         assertTrue(spilt(map, -1200, -940) > 0 && outline(map, -1200, -940) > 150);
         assertTrue(outline(map, -1200, -965) > 0 && outline(map, -1200, -965) < outline(map, -1200, -940));
-        assertTrue(top(map, -1200, -965) < top(map, -1200, -940) - 8, "it comes down behind the wall");
+        assertTrue(top(map, -1200, -965) < top(map, -1200, -940) - 5, "it comes down behind the wall");
         assertTrue(spilt(map, -1398, -860) > 0 && outline(map, -1398, -860) > 150);
         assertTrue(outline(map, -1398, -885) < outline(map, -1398, -860));
-        assertTrue(top(map, -1398, -885) < top(map, -1398, -856) - 15, "it comes down past the gate");
+        // Through the gate it goes over the arch between the towers, at y 77, not at the towers' height.
+        assertEquals(80, lip(map, -1398, -870));
+        assertTrue(top(map, -1398, -856) <= 80 && top(map, -1398, -885) < top(map, -1398, -856));
+        // A fall draws the mist down around itself only: against the citadel, 100 blocks from the gate, it
+        // stands as high as ever.
+        assertTrue(top(map, -1398, -830) <= 83 && top(map, -1440, -760) >= MistwoodsMist.TOP_Y - 3);
         String source = EffectProgram.source(new MistwoodsMist().shader());
-        assertTrue(source.contains("float past = clamp((map.g - CALM_SHARE) / (1.0 - CALM_SHARE), 0.0, 1.0);"));
-        assertTrue(source.contains("float spilt = smoothstep(0.0, 0.08, past);"));
+        assertTrue(source.contains("float gone = FALL_FAR * clamp((map.g - CALM_SHARE) / (1.0 - CALM_SHARE), 0.0, 1.0);"));
+        assertTrue(source.contains("float spilt = smoothstep(0.0, LIP, gone);"));
         assertTrue(source.contains("const float CALM_SHARE = 0.25;"));
-        // Spilt mist is strands that run the way the map's green rises, by a whole number of noise repeats.
-        assertTrue(source.contains("const float RUN = 16.0;"));
-        assertTrue(source.contains("- sign(runs) * RUN * uPhase;"));
+    }
+
+    @Test
+    void mapGivesAMistfallItsLipAndTheBlocksPastTheWall() throws IOException {
+        BufferedImage map = map();
+        // Past a wall the green channel counts blocks from the wall, full at 96 (MIST_SPILL_FAR in
+        // mask_tool.py): behind the industrial wall, whose line runs at about x -1636, and behind the wall
+        // east of the castle north of Aldwell, at z -931.
+        String source = EffectProgram.source(new MistwoodsMist().shader());
+        assertTrue(source.contains("const float FALL_FAR = 96.0;"));
+        assertEquals(9, blocksPast(map, -1645, -560), 1.5);
+        assertEquals(19, blocksPast(map, -1655, -560), 1.5);
+        assertEquals(34, blocksPast(map, -1670, -545), 2);
+        assertEquals(34, blocksPast(map, -1200, -965), 2);
+        // The second tile's alpha is the height the mist came over the wall at: what its top is at the wall,
+        // the same all the way down the fall, and a few blocks over the wall's parapet, at y 79.
+        for (int x = -1670; x <= -1645; x += 5) {
+            assertEquals(top(map, -1634, -545), lip(map, x, -545), 2, "at x " + x);
+        }
+        assertTrue(lip(map, -1650, -545) > 79 && lip(map, -1650, -545) <= 84, "lip " + lip(map, -1650, -545));
+        // The fall is thin on the wall and turns to spray as it comes down.
+        assertTrue(source.contains("const float LIP_DENSE = 1.2;"));
+        assertTrue(source.contains("spray = inFall * smoothstep(SPRAY_FROM, SPRAY_FULL, drop);"));
+        assertTrue(source.contains("billows *= 1.0 - POOL_FLAT * pooled;"));
+        // The map's top past a wall is what lies on the ground there, under the lip: the fall between the two
+        // is the shader's, which keeps it level over the wall and lets it plunge behind.
+        assertTrue(top(map, -1655, -545) < lip(map, -1655, -545) - 20);
+        assertTrue(top(map, -1200, -965) < lip(map, -1200, -965) - 8);
+        assertTrue(source.contains("face = lip - beyond * beyond / (2.0 * PLUNGE);"));
+        assertTrue(source.contains("top = max(lying, face);"));
+        // Its depth is a distance and is sharpened, and the march's step allows for both.
+        assertTrue(source.contains("slack = max(-under - FUZZ, 0.0) * (1.0 - 0.5 / sharp) * spilt;"));
     }
 
     @Test
@@ -367,6 +417,16 @@ class MistwoodsMistTest {
     /** How far past a wall the column's mist has spilt, 0 inside the woods. */
     private static int spilt(BufferedImage map, int x, int z) {
         return Math.max(green(map, x, z) - 64, 0);
+    }
+
+    /** Blocks past a wall the column's spilt mist is, from the green channel. */
+    private static double blocksPast(BufferedImage map, int x, int z) {
+        return spilt(map, x, z) / 191.0 * 96;
+    }
+
+    /** The second tile's alpha: the height mist came over the nearest wall at. */
+    private static int lip(BufferedImage map, int x, int z) {
+        return map.getRGB(x - MistwoodsMist.MAP_MIN_X, z - MistwoodsMist.MAP_MIN_Z + MistwoodsMist.MAP_SIZE_Z) >>> 24;
     }
 
     /** The second tile's green: how much of a mistpool lies on a block column. */

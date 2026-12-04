@@ -4,8 +4,12 @@
 // basin up into the crowns of the giant trees, with a top of rolling billows. It is a ray-marched layer between
 // the ground and a top whose height comes from the area's map: highest over the middle of the woods, held
 // against the citadel's wall and the mountains, coming down to the height of the low walls at the rim, where
-// it goes over them and sinks to the ground behind. The billows are noise that moves the top, lit by the sun
-// through the mist, so the hollows between them are in shade.
+// it goes over them. The billows are noise that moves the top, lit by the sun through the mist, so the hollows
+// between them are in shade.
+//
+// Where it goes over a wall it is a mistfall: level over the wall's top, then a sheet that plunges down the
+// wall's far side in strands, falling faster the further it has fallen, with a bank of mist rolling at its
+// foot and running on over the ground.
 //
 // Past the borders, around where mist has come over a wall, mistpools lie on the ground: mist under a block
 // deep. The march cannot draw that: it is shaded on the terrain the pixel shows, as height fog over the ground
@@ -15,7 +19,7 @@
 
 #include "scene.glsl"
 
-uniform sampler2D uTerrainMap;  // two tiles, the second under the first. First: r: height of the mist's top, g: up to CALM_SHARE how near a wall is, above it how far past the wall spilt mist is, b: outside the mist, how far off it is, in half blocks, a: the mist's outline. Second: r: height of the ground a mistpool lies on, evened out, in whole blocks, b: the rest of it, g: how much of a pool lies on it
+uniform sampler2D uTerrainMap;  // two tiles, the second under the first. First: r: height of the mist's top, past a wall of what lies on the ground there, g: up to CALM_SHARE how near a wall is, above it how many blocks past the wall spilt mist is, full at FALL_FAR, b: outside the mist, how far off it is, in half blocks, a: the mist's outline. Second: r: height of the ground a mistpool lies on, evened out, in whole blocks, b: the rest of it, g: how much of a pool lies on it, a: the height mist came over the nearest wall at
 uniform vec4 uMap;              // xy: the map's corner, camera-relative, zw: the size of one tile in blocks
 uniform float uCameraY;
 uniform vec2 uNoiseOrigin;      // the camera's place within one repeat of the noise pattern, in blocks
@@ -39,13 +43,41 @@ const float WISP = 3.5;                 // blocks the fine noise frays the surfa
 const float SOFT = 10.0;                // blocks below the surface over which the mist reaches its full density
 const float FUZZ = 10.0;                // blocks above the surface at which its haze begins
 const float CALM_SHARE = 0.25;          // of the map's green: up to it, how near a wall is; the rest, how far past it
-const float SPILL_BILLOW = 0.3;         // share of the billows left in mist at a wall and in mist that has spilt over one
-const float SPILL_GAP = 16.0;           // blocks the top of spilt mist is lowered by between its tongues
-const float SPILL_VEIL = 0.85;          // share of spilt mist that is missing between its tongues
+const float SPILL_BILLOW = 0.3;         // share of the billows left in mist at a wall
 const float SPILL_DENSE = 3.0;          // times the body's density that spilt mist has
-const float STRAND = 9.0;               // blocks from one strand of spilt mist to the next, across the way it runs
-const float STRAND_LONG = 6.0;          // times as long as that a strand is
-const float FALL_GRAIN = 0.08;          // noise repeats from a wall to the far end of the mist spilt over it
+const float FALL_DENSE = 4.5;           // and where it is falling
+const float LIP_DENSE = 1.2;            // and on the wall it goes over, where it lies as a thin pool before it falls
+const float LIP_DEEP = 7.0;             // blocks below the lip at which it has its full density
+// A mistfall: mist that has gone over a wall. It crosses the wall's top level, plunges down its far side as a
+// sheet and runs on over the ground behind.
+const float FALL_FAR = 96.0;            // blocks past a wall at which the map's green is full
+const float LIP = 7.0;                  // blocks past the middle of a wall over which the mist stays level: half the wall, and the shoulder it goes over it with
+const float PLUNGE = 2.0;               // blocks further at which its face drops by a block per block; steeper after
+const float FALL_SKIN = 3.0;            // times as sharp as the body's the surface of spilt mist is: a sheet a few blocks thick has a skin
+const float FALL_OUT = 2.0;             // blocks a second the mist moves away from the wall
+const float FALL_FAST = 9.0;            // blocks a second it falls at in the end
+const float FALL_SLOW = 4.4;            // seconds it is behind a fall at that speed all the way: it goes over the lip at 1.5 blocks a second
+const float FALL_EASE = 8.0;            // blocks of fall over which it gathers that speed
+const float STRAND = 4.0;               // blocks to a cell of the noise a fall's strands are made of, across the way it runs; PERIOD is a whole number of 32 of them
+const float STRAND_VEIL = 0.55;         // share of the mist that is missing between the strands
+const float STRAND_CUT = 1.6;           // blocks the surface is lower by between them
+const float FALL_BULGE = 5.5;           // blocks the falling sheet bulges out and in by, once it has fallen
+const float FALL_RAGGED = 22.0;         // this many blocks
+const float FALL_CALM = 0.6;            // and at the lip, where it is smooth
+const float FALL_NEAR = 36.0;           // blocks from the camera at which falling mist is whole: a fall is seen from its foot
+const float FALL_FRAY = 3.5;            // blocks the fine noise frays the face of a fall by once it is spray, 1.2 at the lip: it tumbles
+// Spray: the further a fall has come down, the more it spreads and blows away. Its surface loses its skin,
+// it thins, its lumps stand further out, and it is wider along the wall.
+const float SPRAY_FROM = 5.0;           // blocks below the lip at which that begins
+const float SPRAY_FULL = 36.0;          // and at which it is all spray
+const float SPRAY_SKIN = 1.15;          // times as sharp as the body's its surface is then: haze from 9 blocks outside it
+const float SPRAY_THIN = 0.8;           // share of its density left
+const float SPRAY_OUT = 0.75;           // of a lump's size by which the lumps stand out more than in
+const float SPRAY_EDGE = 0.07;          // share of the map's outline at which it is whole, where the rest needs 0.3
+const float POOL_FLAT = 0.85;           // share of the billows taken out of the mist that stands level behind a fall
+const float SPLASH = 0.2;               // blocks the mist stands up by at the foot of a fall, per block it fell
+const float SPLASH_MOST = 40.0;         // blocks of fall that count for that
+const float SPLASH_REACH = 14.0;        // blocks from the foot at which it is down to 1/e
 const float EXTINCTION = 0.075;         // per block of full mist
 const float SHADE = 0.032;              // the same for the sun's light on its way through the mist
 const float AMBIENT_DEPTH = 20.0;       // blocks below the top at which the sky's light is down to 1/e
@@ -59,9 +91,8 @@ const float SKIRT = 56.0;               // blocks past the map's south side over
 const float PERIOD = 2048.0;            // blocks per repeat of the noise; one of its cells is 64 blocks at scale 1
 const vec2 WIND = vec2(-3.0, 1.0);      // noise repeats the mist drifts per uPhase: 1 block a second, down the valley
 const float CHURN = 12.0;               // noise repeats the billows turn over through per uPhase; a whole number
-const float TONGUES = 8.0;              // and the tongues of spilt mist change through; a whole number
-const float POUR = 19.0;                // and those tongues run away from the wall through: 1.5 blocks a second; a whole number
-const float RUN = 16.0;                 // noise repeats the strands of spilt mist run through per uPhase: 2.7 blocks a second; a whole number
+const float TUMBLE = 300.0;             // noise repeats that fraying falls through per uPhase: 6 blocks a second; a whole number
+const float RUN = 100.0;                // noise repeats a fall's strands run through per uPhase, which is 6400 seconds: one in 64 seconds, a cell in 2; a whole number
 
 const float POOL_DEEP = 0.9;            // blocks a mistpool is deep
 const float POOL_EXTINCTION = 0.7;      // per block of it at the ground: thin seen from above, a veil seen along the ground
@@ -103,21 +134,33 @@ float billow(vec3 p) {
 }
 
 /**
- * Set by mist(): blocks by which the surface may stand higher within a few blocks of p than it does at p.
- * Spilt mist goes over a wall in tongues with gaps between them that are as steep as walls.
+ * Set by mist(): blocks by which the march must take the surface to be nearer than the depth mist() returns
+ * says. The depth of spilt mist is sharpened, and is then no distance in blocks.
  */
 float slack = 0.0;
 
+/** Set by mist(): blocks from the camera at which the mist at p is no longer thinned for a viewer inside it. */
+float clearRange = 0.0;
+
+/** The height mist came over the wall at that is nearest to `at`, in blocks from the map's corner. */
+float lipAt(vec2 at) {
+    vec2 inside = clamp(at, vec2(0.5), uMap.zw - 0.5);
+    return textureLod(uTerrainMap, vec2(inside.x, inside.y + uMap.w) / vec2(uMap.z, 2.0 * uMap.w), 0.0).a * 255.0;
+}
+
 /**
- * The mist at p, camera-relative: x how much of it the area lets through, 0..1, y how far below its top p is,
- * in blocks, negative outside the mist's outline, z how far below (positive) or above (negative) its surface,
- * which is the top with the billows on it. `detail` is how much of the shape is worked out: 0 the billows
- * only, 1 the puffs on them, 2 and more the fine fraying.
+ * The mist at p, camera-relative: x how much of it there is, 1 in the body, less where the area thins it out
+ * and more in spilt mist, y how far below its top p is, in blocks, negative outside the mist's outline, z how
+ * far below (positive) or above (negative) its surface, which is the top with the billows on it and past a
+ * wall the face of a fall. `detail` is how much of the shape is worked out: 0 the billows and a fall's smooth
+ * shape only, 1 the puffs on them and a fall's strands and lumps, 2 and more the fine fraying.
  */
 vec3 mist(vec3 p, int detail) {
     slack = 0.0;
+    clearRange = NEAR_RANGE;
     float outside;
-    vec4 map = mistMap(p.xz - uMap.xy, outside);
+    vec2 at = p.xz - uMap.xy;
+    vec4 map = mistMap(at, outside);
     float area = map.a * (1.0 - smoothstep(0.0, SKIRT, outside));
     float y = uCameraY + p.y;
     float top = map.r * 255.0;
@@ -126,55 +169,120 @@ vec3 mist(vec3 p, int detail) {
     // top tells nothing. The map tells how far off it is, less what the map's rounding and filtering may be
     // out by; the march's step in clear air is at most 1.4 times what is returned above FUZZ.
     if (area <= 0.004) return vec3(0.0, -1.0, -FUZZ - max(0.9 * map.b * 127.5 - 2.0, 0.0) / 1.4);
+    // At a wall the mist lies calm, so that it does not stand over the wall in billows as a cliff; past the
+    // wall it has spilt over it, `gone` blocks ago.
+    float calm = smoothstep(0.0, CALM_SHARE, map.g);
+    float gone = FALL_FAR * clamp((map.g - CALM_SHARE) / (1.0 - CALM_SHARE), 0.0, 1.0);
+    float spilt = smoothstep(0.0, LIP, gone);
+    // The fall: over the wall's top the mist is level, at the height it came over at, and past the wall's far
+    // side its face drops away, steeper with every block, down to what lies on the ground there, which is
+    // what the map's top holds past a wall. `steep` is that face's slope.
+    float lying = top;
+    float lip = top;
+    float face = top;
+    float steep = 0.0;
+    if (gone > 0.0) {
+        lip = lipAt(at);
+        float beyond = max(gone - LIP, 0.0);
+        face = lip - beyond * beyond / (2.0 * PLUNGE);
+        steep = beyond / PLUNGE;
+        top = max(lying, face);
+    }
     // Nothing of it reaches this high here: no noise needs reading. The surface is about as far below as the
     // top is.
     if (y > top + RISE) return vec3(thin, 0.0, top - y);
-    // At a wall the mist lies calm, so that it does not stand over the wall in billows as a cliff; past the
-    // wall it has spilt over it.
-    float calm = smoothstep(0.0, CALM_SHARE, map.g);
-    float past = clamp((map.g - CALM_SHARE) / (1.0 - CALM_SHARE), 0.0, 1.0);
-    float spilt = smoothstep(0.0, 0.08, past);
 
     // The pattern drifts with the wind and turns over slowly as it goes.
     vec2 place = (uNoiseOrigin + p.xz) / PERIOD - WIND * uPhase;
     float lift = y / PERIOD - CHURN * uPhase / 8.0;
-    float swell = noise(vec3(place, 0.31));
-    float big = billow(vec3(place * 2.0, lift * 2.0 + 0.5));
-    float mid = billow(vec3(place * 4.0 + 0.37, lift * 4.0));
-    float shape = 0.65 * big + 0.35 * mid;
-    // Spilt mist goes over the wall in tongues that come and go and run on away from the wall, not as a
-    // curtain.
-    float tongue = noise(vec3(place * 4.0, 0.67 + TONGUES * uPhase))
-            * (0.6 + 0.8 * noise(vec3(place * 8.0, 0.23 + FALL_GRAIN * past - POUR * uPhase)));
-    if (spilt > 0.0) {
-        // And those tongues are strands, long the way the mist runs and narrow across it, that run on with
-        // it: a fall, not a blanket laid over the wall. The way it runs is the way the map's green rises.
-        float unused;
-        vec2 at = p.xz - uMap.xy;
-        vec2 runs = vec2(mistMap(at + vec2(3.0, 0.0), unused).g, mistMap(at + vec2(0.0, 3.0), unused).g) - map.g;
-        vec2 share = runs * runs / max(dot(runs, runs), 1.0e-8);
-        vec2 across = place * (64.0 / STRAND);
-        vec2 along = place * (64.0 / (STRAND * STRAND_LONG)) - sign(runs) * RUN * uPhase;
-        float strands = share.x * noise(vec3(along.x, across.y, 0.41 + TONGUES * uPhase))
-                + share.y * noise(vec3(across.x, along.y, 0.83 + TONGUES * uPhase));
-        tongue *= 0.4 + 1.2 * strands;
-    }
-    float between = 1.0 - smoothstep(0.3, 0.6, tongue);
-    // Less the further it has come: there it lies on the ground, a few blocks deep, and a gap as deep as at
-    // the wall would leave nothing of it.
-    float gap = spilt * between * (SPILL_GAP * (1.0 - 0.8 * past));
-    slack = gap;
-    // And thinner between the tongues, so a high fall is strands of mist and not a slab.
-    // Spilt mist is a few blocks deep where the body is a hundred, and with the body's density it could not
-    // be seen at all.
-    thin *= mix(1.0, SPILL_DENSE, spilt) * (1.0 - SPILL_VEIL * spilt * between);
     // The billows as a whole are damped, about the level they stand on: damping the noise alone, as was done
-    // for spilt mist until 2026-12-01, lowered the surface by 5 to 12 blocks, under the top of the wall.
-    float under = top + SWELL * (2.0 * swell - 1.0) * (1.0 - calm) + BILLOW * (2.0 * shape - 0.9) * mix(1.0, SPILL_BILLOW, calm) - gap - y;
-    if (detail >= 1) under += PUFF * (2.0 * billow(vec3(place * 8.0 + 0.11, lift * 8.0)) - 0.8) * mix(1.0, 0.5, calm);
-    if (detail >= 2 && under > -FUZZ - WISP && under < SOFT + WISP) {
-        // Fraying only matters at the surface.
-        under += WISP * (2.0 * fbm(vec3(place * 16.0, lift * 16.0 - CHURN * uPhase), detail - 1) - 1.0);
+    // for spilt mist until 2026-12-01, lowered the surface by 5 to 12 blocks, under the top of the wall. They
+    // go onto a wall with the mist and are gone where it plunges.
+    float billows = 0.0;
+    if (spilt < 1.0) {
+        float swell = noise(vec3(place, 0.31));
+        float big = billow(vec3(place * 2.0, lift * 2.0 + 0.5));
+        float mid = billow(vec3(place * 4.0 + 0.37, lift * 4.0));
+        float shape = 0.65 * big + 0.35 * mid;
+        billows = SWELL * (2.0 * swell - 1.0) * (1.0 - calm) + BILLOW * (2.0 * shape - 0.9) * mix(1.0, SPILL_BILLOW, calm);
+        if (detail >= 1) billows += PUFF * (2.0 * billow(vec3(place * 8.0 + 0.11, lift * 8.0)) - 0.8) * mix(1.0, 0.5, calm);
+        billows *= 1.0 - spilt;
+    }
+    // Behind a wall it goes over the mist stands level, as a pool the fall drains: where its top is at the
+    // height it goes over at, within some 24 blocks of the wall, it has next to no billows.
+    float pooled = 0.0;
+    if (map.g > 0.0 && spilt < 1.0) {
+        if (gone <= 0.0) lip = lipAt(at);
+        pooled = smoothstep(0.0, 0.2 * CALM_SHARE, map.g) * (1.0 - smoothstep(3.0, 12.0, lying - lip));
+        billows *= 1.0 - POOL_FLAT * pooled;
+    }
+    float under = top + billows - y;
+    float fell = 0.0;
+    float spray = 0.0;
+    if (gone > 0.0) {
+        // Past the wall the depth is a distance from the surface and not a height under it: the face of a
+        // fall is as steep as a wall, and a height under it tells nothing of how near it is. The mist is
+        // what is inside the face or under what lies on the ground.
+        float falling = (face - y) / sqrt(1.0 + steep * steep);
+        float drop = max(lip - y, 0.0);
+        float between = 0.0;
+        float lump = 0.5;
+        float ragged = 0.0;
+        if (detail >= 1) {
+            // It runs: every pattern on it is carried along by the mist, out from the wall at FALL_OUT, down
+            // at a speed that grows from that of the lip to FALL_FAST, and on over the ground. `age` is the
+            // seconds since the mist that is at p went over the lip; a pattern laid out over the age and the
+            // way along the wall, read at the age less the time, moves as the mist does, and its strands are
+            // short at the lip and drawn out long where it falls fast.
+            float age = gone / FALL_OUT + drop / FALL_FAST + FALL_SLOW * (1.0 - exp(-drop / FALL_EASE));
+            float when = age / 64.0 - RUN * uPhase;
+            // Which way it runs is the way the map's green rises; along the wall is across that. One pattern
+            // for a wall that runs along z and one for a wall along x, each by its share.
+            float unused;
+            vec2 runs = vec2(mistMap(at + vec2(3.0, 0.0), unused).g, mistMap(at + vec2(0.0, 3.0), unused).g) - map.g;
+            vec2 share = runs * runs / max(dot(runs, runs), 1.0e-8);
+            vec2 across = (uNoiseOrigin + p.xz) / (32.0 * STRAND);
+            float strands = share.x * (0.65 * noise(vec3(0.41, across.y, when)) + 0.35 * noise(vec3(0.77, across.y * 2.0, when * 2.0)))
+                    + share.y * (0.65 * noise(vec3(across.x, 0.83, when)) + 0.35 * noise(vec3(across.x * 2.0, 0.29, when * 2.0)));
+            between = 1.0 - smoothstep(0.34, 0.52, strands);
+            // Smooth where it goes over the lip, ragged once it has fallen: it bulges out and in, in lumps
+            // that fall with it, and rolls on over the ground.
+            ragged = smoothstep(0.0, FALL_RAGGED, drop);
+            float deep = 0.5 * gone / (32.0 * STRAND);
+            lump = share.x * (0.6 * noise(vec3(deep, 0.5 * across.y, when * 0.5 + 0.37)) + 0.4 * billow(vec3(2.0 * deep, across.y, when + 0.19)))
+                    + share.y * (0.6 * noise(vec3(0.5 * across.x, deep, when * 0.5 + 0.61)) + 0.4 * billow(vec3(across.x, 2.0 * deep, when + 0.53)));
+        }
+        // At the foot of a fall the mist piles up and rolls: what lies on the ground stands higher there, by
+        // more the further it fell, in the lumps that came down with it.
+        float foot = max(lying - face, 0.0) / max(steep, 0.5);
+        float splash = SPLASH * clamp(lip - lying, 0.0, SPLASH_MOST) * exp(-foot / SPLASH_REACH);
+        float bank = lying + splash * (0.4 + 1.2 * lump) - y;
+        top = max(top, lying + splash);
+        float sheet = max(bank, falling);
+        float inFall = smoothstep(-2.0, 2.0, falling - bank);
+        fell = spilt * inFall;
+        spray = inFall * smoothstep(SPRAY_FROM, SPRAY_FULL, drop);
+        sheet += mix(FALL_CALM, FALL_BULGE, ragged) * (2.0 * lump - 1.0 + SPRAY_OUT * spray) - STRAND_CUT * between * mix(0.4, 1.0, ragged);
+        // As spray it is wider along the wall: the map thins a fall out towards the ends of its stretch.
+        thin = smoothstep(0.0, mix(0.3, SPRAY_EDGE, spray), area) * (1.0 - STRAND_VEIL * spilt * between);
+        // Spilt mist is a few blocks deep where the body is a hundred: with the body's density and its soft
+        // edge it could not be seen at all. On the wall, before it falls, it is thin.
+        float dense = mix(SPILL_DENSE, FALL_DENSE * mix(1.0, SPRAY_THIN, spray), inFall);
+        thin *= mix(1.0, mix(LIP_DENSE, dense, smoothstep(0.0, LIP_DEEP, drop)), spilt);
+        float sharp = mix(1.0, mix(FALL_SKIN, SPRAY_SKIN, spray), spilt);
+        under = mix(under, sheet * sharp, spilt);
+        // The march's step is 0.7 of the depth over the ray's climb, which is at least a half: for a depth
+        // that is a distance, and a sharpened one, that is as much too long.
+        slack = max(-under - FUZZ, 0.0) * (1.0 - 0.5 / sharp) * spilt;
+        clearRange = mix(NEAR_RANGE, FALL_NEAR, fell);
+    }
+    // In blocks on a fall, whose depth is sharpened; a share of the body's on the pool behind one.
+    float fray = mix(WISP * (1.0 - 0.6 * pooled), mix(1.2, FALL_FRAY, spray) * mix(FALL_SKIN, SPRAY_SKIN, spray), fell);
+    if (detail >= 2 && under > -FUZZ - fray && under < SOFT + fray) {
+        // Fraying only matters at the surface. On the face of a fall it is larger and falls with the mist.
+        float still = fell < 0.99 ? fbm(vec3(place * 16.0, lift * 16.0 - CHURN * uPhase), detail - 1) : 0.0;
+        float tumbling = fell > 0.01 ? fbm(vec3(place * 16.0 + 0.43, y * 16.0 / PERIOD + TUMBLE * uPhase), detail - 1) : 0.0;
+        under += fray * (2.0 * mix(still, tumbling, fell) - 1.0);
     }
     return vec3(thin, max(top - y, 0.0), under);
 }
@@ -389,8 +497,9 @@ void effect() {
                 here.z = 0.01 - FUZZ;
             }
         }
-        // Before the light's samples: they set it too.
+        // Before the light's samples: they set them too.
         float higher = slack;
+        float whole = clearRange;
         vec3 p = rayOrigin + dir * t;
         bool hereIn = here.z > -FUZZ && here.x > 0.004;
         vec3 lit = vec3(0.0);
@@ -404,7 +513,7 @@ void effect() {
         }
         if (lastIn || hereIn) {
             float stretch = t - before;
-            float d = meanDensity(last, here) * mix(NEAR_CLEAR, 1.0, smoothstep(2.0, NEAR_RANGE, 0.5 * (before + t)));
+            float d = meanDensity(last, here) * mix(NEAR_CLEAR, 1.0, smoothstep(2.0, whole, 0.5 * (before + t)));
             float alpha = 1.0 - exp(-d * EXTINCTION * stretch);
             if (alpha > 0.0005) {
                 float from = last.z > -FUZZ ? before : before + stretch * (last.z + FUZZ) / (last.z - here.z);

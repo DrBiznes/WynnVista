@@ -223,10 +223,25 @@ MIST_EASE_HEAD = 6
 # the bank east of the towers, and over the wall east of the castle north of Aldwell, where the ground behind
 # it is 10 blocks lower. And the industrial wall's: the 52 blocks of the high wall south of Timasca's main
 # gate, from z -572 to the bend, with nothing over the gate itself.
-MIST_FALLS = ((0, -1407, -1390, 4, 78, 16, 26, 0.75),
-              (0, -1368, -1334, 5, 54, 14, 0, 0),
-              (0, -1216, -1186, 6, 54, 14, 0, 0),
-              (1, -572, -520, 8, 50, 14, 0, 0))
+# The fourth number is the blocks the mist stands over the crest of what it goes over there, and a ninth is
+# the height it goes over at where that crest cannot be measured (0: measured). The crest is one height for
+# the whole stretch, so the mist lies on the wall as a level pool, a few blocks deep, before it goes over: of
+# the rows of blocks along the stretch, from MIST_LIP_ROWS[0] blocks inside the line to MIST_LIP_ROWS[1] past
+# it, the highest, each row by its middle block. Until 2026-12-03 the number was added to the height of the
+# line (the highest block within 4 of it, evened out) and to MIST_CREST: over the industrial wall, whose
+# walkway is at y 73 to 75 under a parapet to y 79, the mist stood to y 87 to 91, and between the two towers,
+# where the line's height is the towers', to y 100 over a road at y 63: a pillar. The gate is given its
+# height: over the arch between the towers, at y 77.
+MIST_FALLS = ((0, -1407, -1390, 3, 78, 16, 26, 0.75, 80),
+              (0, -1368, -1334, 3, 54, 14, 0, 0, 0),
+              (0, -1216, -1186, 3, 54, 14, 0, 0, 0),
+              (1, -572, -520, 2.5, 50, 14, 0, 0, 0))
+MIST_LIP_ROWS = (8, 5)
+MIST_FALL_FLAT = 22         # blocks into the woods from a stretch that spills over which the mist's top is level
+MIST_FALL_DRAIN = 1.5       # blocks it rises per block after that, up to what the wall would hold it at without a fall:
+                            # a fall draws the mist down around itself, not over the whole of the woods
+MIST_FALL_WIDEN = (6, 25)   # blocks of wall past the end of a mistfall its mist has spread to, the second number of
+                            # blocks past the wall: a fall is wider at its foot than at its lip
 MIST_FAN_ROUND = 0.45       # share of its reach a fan is shorter by at its sides than in its middle: a round end
 MIST_FAN_SIDE = 0.5         # share of a fan's half width, from its side inward, over which its mist comes to its full density
 MIST_BORDER_FADE = 8        # blocks inside those lines over which the mist comes to its full density where none spills
@@ -239,8 +254,9 @@ MIST_CREST = 4              # blocks the mist stands over the top of a wall it s
 MIST_SPILL_REACH = 44       # blocks past a wall within which the spilt mist has thinned to nothing, at most
 MIST_SPILL_SHORT = 0.5      # share of that reach its shortest lobes have
 MIST_SPILL_LOBE = 22        # blocks of wall from one lobe of spilt mist to the next
-MIST_SPILL_CURVE = 9        # blocks past a wall at which the top of spilt mist drops by a block per block: it goes
-                            # over level and then plunges, until it lies on the ground
+MIST_SPILL_CURVE = 9        # blocks past a wall at which the reach of spilt mist is worked out as if its top dropped
+                            # by a block per block; the plunge itself is the shader's (LIP and PLUNGE there)
+MIST_SPILL_FAR = 96         # blocks past a wall at which the green channel is full: FALL_FAR in mistwoods_mist.fsh
 MIST_SPILL_THICK = 7        # blocks it is deep where it lies on the ground right behind the wall
 MIST_SPILL_SOURCE = 8       # blocks from the wall within which there must be woods for mist to spill there
 MIST_SPILL_BEHIND = (6, 14)  # blocks past the line between which the ground has to be lower than the wall
@@ -321,7 +337,7 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     # high over the wall beside it.
     wood_top = np.where(wood.any(axis=0), height - 1 - np.argmax(wood[::-1], axis=0), 0) + mask.min_y
     near_woods = distance_to(woods_within, MIST_SPILL_SOURCE) < MIST_SPILL_SOURCE
-    line_z, line_x, line_top, line_castle, line_ease, line_fall, line_lobe, line_far, line_deep, line_fan, line_of = [], [], [], [], [], [], [], [], [], [], []
+    line_z, line_x, line_top, line_castle, line_ease, line_fall, line_lobe, line_far, line_deep, line_fan, line_of, line_level = [], [], [], [], [], [], [], [], [], [], [], []
     for index, line in enumerate(([(x, z) for x, z in MIST_NORTH], [(x, z) for z, x in MIST_WEST])):
         cells = []
         for (x0, z0), (x1, z1) in zip(line, line[1:]):
@@ -343,9 +359,17 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
         far_to = np.zeros(len(cells), np.float32)
         deep = np.full(len(cells), MIST_SPILL_THICK, np.float32)
         fan = np.full(len(cells), -1, np.int32)
-        for number, (which, start, end, head, reach, thick, straight, spread) in enumerate(MIST_FALLS):
+        level = np.zeros(len(cells), np.float32)
+        for number, (which, start, end, head, reach, thick, straight, spread, given) in enumerate(MIST_FALLS):
             if which == index:
-                fall[(along >= start) & (along <= end)] = head
+                stretch = (along >= start) & (along <= end)
+                rows = []
+                for k in range(-MIST_LIP_ROWS[0], MIST_LIP_ROWS[1] + 1):
+                    # Past the line is north of the north line and west of the west one.
+                    at = [(z - k, x) if index == 0 else (z, x - k) for (z, x), s in zip(cells, stretch) if s]
+                    rows.append(np.median([wood_top[z, x] for z, x in at if 0 <= z < size_z and 0 <= x < size_x]))
+                level[stretch] = given if given else max(rows) + head
+                fall[stretch] = head
                 far_to[(along >= start) & (along <= end)] = reach
                 deep[(along >= start) & (along <= end)] = thick
                 if spread > 0:
@@ -356,6 +380,7 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
         line_castle += list(castle)
         line_ease += list(smooth_step(far / MIST_EASE[index]) if MIST_EASE[index] else np.ones(len(cells)))
         line_fall += list(fall)
+        line_level += list(level)
         line_far += list(far_to)
         line_deep += list(deep)
         line_fan += list(fan)
@@ -364,6 +389,7 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     line_z, line_x, line_top = np.array(line_z), np.array(line_x), np.array(line_top, np.float32)
     line_castle, line_ease, line_head = np.array(line_castle), np.array(line_ease, np.float32), np.array(line_fall)
     line_fall = line_head >= 0
+    line_level = np.array(line_level, np.float32)
     line_far, line_deep = np.array(line_far, np.float32), np.array(line_deep, np.float32)
     line_lobe = np.array(line_lobe, np.float32)
     line_fan, line_of = np.array(line_fan), np.array(line_of)
@@ -415,14 +441,29 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     # The height the mist is held at on each cell of the lines: a castle holds it at any height, a wall at its
     # own, MIST_CREST over it where mist goes over, more where a fall was placed by hand, and beside a castle
     # it stands MIST_EASE_HEAD higher and comes down to that over the line's MIST_EASE.
-    line_held = line_top + flow * (MIST_CREST + line_head.clip(0))
+    line_held = np.where(line_fall, line_top + flow * (line_level - line_top), line_top + flow * MIST_CREST)
+    # What a wall would hold the mist at with nothing going over lower than its top.
+    line_plain = np.where(line_fall, np.maximum(line_held, line_top + flow * MIST_CREST), line_held)
     line_held = np.where(line_castle, MIST_TOP, line_held + MIST_EASE_HEAD * (1 - line_ease) * (flow > 0))
     line_held = np.minimum(line_held, MIST_TOP)
+    line_plain = np.minimum(np.where(line_castle, MIST_TOP, line_plain), MIST_TOP)
     # No higher on a cell than the mist can stand there by the rise from every other wall's cell (see below):
     # what pours over a wall is what stands at it, not more.
     walls = np.nonzero(line_wall)[0]
+    # Behind a mistfall the top is level for MIST_FALL_FLAT blocks, a pool that the fall drains, and then rises
+    # by MIST_FALL_DRAIN per block until it is where the wall would hold it without the fall. So the fall
+    # draws the mist down around itself only: with the gate between the towers at y 80 and the plain rise from
+    # there, the mist stood 40 blocks lower against the citadel, 100 blocks away.
+    flat = (MIST_FALL_FLAT * flow * line_fall)[walls]
+    drains = np.where(line_fall, 0, np.inf)[walls]
+
+    def allowed(away: np.ndarray) -> np.ndarray:
+        """The height each wall cell (rows) lets the mist's top stand at, `away` blocks from it."""
+        plain = line_plain[walls, None] + (MIST_BORDER_RISE + 0.5 * MIST_BORDER_STEEPEN * away) * away
+        return np.minimum(plain, line_held[walls, None] + drains[:, None] + MIST_FALL_DRAIN * (away - flat[:, None]).clip(0))
+
     apart = np.hypot(line_z[walls, None] - line_z[None, walls], line_x[walls, None] - line_x[None, walls])
-    line_held[walls] = (line_held[walls, None] + (MIST_BORDER_RISE + 0.5 * MIST_BORDER_STEEPEN * apart) * apart).min(axis=0)
+    line_held[walls] = np.minimum(line_held[walls], allowed(apart).min(axis=0))
     # Spilt mist reaches further where it comes over higher, and not equally far everywhere, so that its far
     # edge is not a line drawn beside the wall.
     line_reach = (np.where(line_fan >= 0, line_far, np.where(line_fall, line_far, MIST_SPILL_REACH)
@@ -448,8 +489,7 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     spill_of = np.zeros((size_z, size_x), np.int32)
     for z in range(size_z):
         away = np.hypot(line_z[walls, None] - z, line_x[walls, None] - columns[None])
-        rise = (MIST_BORDER_RISE + 0.5 * MIST_BORDER_STEEPEN * away) * away
-        top[z] = np.minimum(MIST_TOP, (line_held[walls, None] + rise).min(axis=0))
+        top[z] = np.minimum(MIST_TOP, allowed(away).min(axis=0))
         wall_of[z] = walls[away.argmin(axis=0)]
         to_wall[z] = away.min(axis=0)
         away = np.hypot(line_z[spilling, None] - z, line_x[spilling, None] - columns[None])
@@ -461,25 +501,35 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     top = top - MIST_SINK * (1 - edge) ** 2
     top = blur_within(top, inside > 0, MIST_SMOOTH)
 
-    # Past a wall it spills over: its top drops away from the height it came over at until the mist lies on the
-    # ground, thinner and thinner. It never climbs: what stands higher behind the wall than the mist came over
-    # stands out of it. `spill` is how far past the wall a column is, as a share of the cell's reach.
-    # Each column takes the nearest cell that spills, so that the mist goes round the end of its stretch of
-    # wall and its side is no cut.
+    # Past a wall it spills over. The map holds what lies on the ground there: mist as deep as the stretch has
+    # it right behind the wall, thinner and thinner, on whatever stands behind the wall, and never higher than
+    # it came over at: what stands higher there stands out of it. The fall from the wall's top down to that is
+    # not in the map's top: it is as steep as a wall, and the shader works it out from how far past the wall a
+    # column is (`gone`, in blocks) and the height the mist came over at (`lip`). `spill` is `gone` as a share
+    # of the cell's reach. Each column takes the nearest cell that spills, so that the mist goes round the end
+    # of its stretch of wall and its side is no cut.
     reach = line_reach[spill_of]
     past = (inside <= 0) & (to_spill < reach)
     spill = np.where(past, np.clip(to_spill / reach, 0, 1), 0)
     over = line_held[spill_of]
-    spilt = np.maximum(over - to_spill ** 2 / (2 * MIST_SPILL_CURVE),
-                       np.minimum(ground + line_deep[spill_of] * (1 - spill), over))
+    gone = to_spill.copy()
+    lip = over.copy()
+    spilt = np.minimum(ground + line_deep[spill_of] * (1 - spill), over)
     # No more of it than there is at the wall it comes over.
     thin = (1 - spill) ** 0.5
     share = (flow * np.clip(source, 0, 1))[spill_of]
+    # A mistfall spreads as it falls: past the end of its stretch there is none of it at the wall and more
+    # with every block from it, so its foot is wider than its lip.
+    wide = np.lib.stride_tricks.sliding_window_view(np.pad(flow * line_fall * np.clip(source, 0, 1), MIST_FALL_WIDEN[0], mode="edge"),
+                                                    2 * MIST_FALL_WIDEN[0] + 1).max(axis=1)
+    wide = box_blur(wide[None], MIST_FALL_WIDEN[0] // 2)[0]
+    narrow = share
+    share = np.maximum(share, wide[nearest] * smooth_step(to_spill / MIST_FALL_WIDEN[1]))
     # A fall that fans out: as wide as its stretch of line for the first blocks past it, between whatever
     # stands on either side, then wider with every block, and shorter at its sides than in its middle, so
     # that its end is round. Thinner towards its sides all the way.
     zz, xx = np.mgrid[0:size_z, 0:size_x]
-    for number, (_, _, _, _, _, _, straight, spread) in enumerate(MIST_FALLS):
+    for number, (_, _, _, _, _, _, straight, spread, _) in enumerate(MIST_FALLS):
         cells = np.nonzero(line_fan == number)[0]
         if not len(cells):
             continue
@@ -491,12 +541,12 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
         middle_z, middle_x = 0.5 * (line_z[first] + line_z[last]), 0.5 * (line_x[first] + line_x[last])
         if inside[int(round(middle_z + 6 * out_of[0])), int(round(middle_x + 6 * out_of[1]))] > 0:
             out_of = -out_of
-        gone = (zz - middle_z) * out_of[0] + (xx - middle_x) * out_of[1]
+        along_fan = (zz - middle_z) * out_of[0] + (xx - middle_x) * out_of[1]
         aside = np.abs((zz - middle_z) * along_line[0] + (xx - middle_x) * along_line[1])
-        aside = aside / (half + spread * (gone - straight).clip(0))
+        aside = aside / (half + spread * (along_fan - straight).clip(0))
         far = line_reach[centre] * (1 - MIST_FAN_ROUND * aside.clip(0, 1) ** 2)
-        within = (inside <= 0) & (gone > 0) & (aside < 1) & (gone < far)
-        fan_spill = np.where(within, np.clip(gone / far, 0, 1), 0)
+        within = (inside <= 0) & (along_fan > 0) & (aside < 1) & (along_fan < far)
+        fan_spill = np.where(within, np.clip(along_fan / far, 0, 1), 0)
         fan_thin = (1 - fan_spill) ** 0.5 * smooth_step((1 - aside) / MIST_FAN_SIDE)
         fan_share = np.clip(source[centre], 0, 1)
         # Its own columns, and those of a spill beside it where the fan has more mist than that spill: so
@@ -506,11 +556,13 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
         past = np.where(mine, here, past)
         spill = np.where(mine, fan_spill, spill)
         over_here = line_held[centre]
-        fan_top = np.maximum(over_here - gone.clip(0) ** 2 / (2 * MIST_SPILL_CURVE),
-                             np.minimum(ground + line_deep[centre] * (1 - spill), over_here))
+        fan_top = np.minimum(ground + line_deep[centre] * (1 - spill), over_here)
         spilt = np.where(mine, fan_top, spilt)
+        gone = np.where(mine, along_fan.clip(0), gone)
+        lip = np.where(mine, over_here, lip)
         thin = np.where(mine, fan_thin, thin)
         share = np.where(mine, fan_share, share)
+        narrow = np.where(mine, fan_share, narrow)
     top = np.where(inside > 0, top, np.where(past, blur_within(spilt, past, 2), top))
     area = np.where(past, thin, area)
     # A stretch of wall that spills ends at one that does not; the mist's edge there is not a cut.
@@ -518,11 +570,11 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
 
     top = np.clip(top, 0, MIST_TOP)
     area = np.clip(area, 0, 1)
-    # Green: inside, how near a wall is, up to MIST_CALM_SHARE at the wall; past the wall, the spill on top of
-    # that. One value that runs on across the wall, so the texture's filtering does not mix two meanings.
+    # Green: inside, how near a wall is, up to MIST_CALM_SHARE at the wall; past the wall, on top of that, how
+    # many blocks past it the column is, full at MIST_SPILL_FAR. One value that runs on across the wall, so the texture's filtering does not mix two meanings.
     # Not where the mist is held higher than the wall beside a castle: there it would be a ramp drawn with a ruler.
     calm = np.where(inside > 0, np.clip(1 - to_wall / MIST_CALM, 0, 1) * line_ease[wall_of], 0)
-    green = np.where(past, MIST_CALM_SHARE + (1 - MIST_CALM_SHARE) * spill, MIST_CALM_SHARE * calm)
+    green = np.where(past, MIST_CALM_SHARE + (1 - MIST_CALM_SHARE) * np.clip(gone / MIST_SPILL_FAR, 0, 1), MIST_CALM_SHARE * calm)
 
     # Mistpools: from every column of spilt mist a pool spreads over the ground, losing a share of itself with
     # every block it goes, less from the foot of a mistfall, and a larger share with every block the ground
@@ -546,7 +598,8 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
         pad[axis] = (MIST_POOL_LOW[0], MIST_POOL_LOW[0])
         lowest = np.lib.stride_tricks.sliding_window_view(np.pad(lowest, pad, mode="edge"), 2 * MIST_POOL_LOW[0] + 1, axis=axis).min(axis=-1)
     low = floor <= lowest + MIST_POOL_LOW[1]
-    feeds = (inside <= 0) & past & (area > MIST_POOL_SOURCE) & low
+    # Not from what a fall has spread to past the ends of its stretch: the pools are as they were before it did.
+    feeds = (inside <= 0) & past & (area * narrow / np.maximum(share, 1e-4) > MIST_POOL_SOURCE) & low
     # Each pool keeps the pace of the spill it came from.
     pace = np.where(falls[spill_of], 1 / MIST_POOL_FALL, 1 / MIST_POOL_REACH).astype(np.float32)
     pool = np.where(feeds, np.array(MIST_POOL_LINE, np.float32)[line_of[spill_of]], 0).astype(np.float32)
@@ -582,7 +635,10 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     out[size_z:, :, 0] = np.floor(bed)
     out[size_z:, :, 1] = np.round(pool * 255)
     out[size_z:, :, 2] = np.round((bed - np.floor(bed)) * 255)
-    out[size_z:, :, 3] = 255
+    # The height the mist came over the wall at, for the column's nearest stretch that spills: with the blocks
+    # past the wall, in the first tile's green, what the shader shapes a fall from. On every column, so that
+    # the texture's filtering has the same thing on both sides of a spill's outline.
+    out[size_z:, :, 3] = np.round(np.clip(lip, 0, 255))
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(out, "RGBA").save(path, optimize=True)
