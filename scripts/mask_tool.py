@@ -200,8 +200,13 @@ MIST_NORTH = ((-1728, -849), (-1375, -849), (-1325, -867), (-1268, -867), (-1257
               (-1190, -931), (-1165, -938), (-1124, -945), (-1118, -1040), (-913, -1040))
 # The industrial wall between the woods and Timasca, which runs south from the citadel's gate, as a line
 # through it from north to south, z and x. North of z -665 the citadel itself is the border. The mist lies
-# east of the line.
-MIST_WEST = ((-1040, -1728), (-666, -1728), (-664, -1637), (-520, -1636), (-508, -1624), (-465, -1624))
+# east of the line. It runs along the middle of the wall's walkway, which is 8 blocks wide, except from z -572
+# to the bend, where mist goes over: there it runs along the walkway's edge on the woods' side, so that the
+# blocks over which a fall is level (LIP in mistwoods_mist.fsh) are the walkway, and its face drops from the
+# walkway's edge on Timasca's side. With the line in the middle there too, until 2026-12-03, the mist was level
+# to 3 blocks past the foot of the wall and fell in front of it (live server).
+MIST_WEST = ((-1040, -1728), (-666, -1728), (-664, -1637), (-580, -1636.4167), (-572, -1632), (-520, -1632),
+             (-508, -1624), (-465, -1624))
 # Blocks of each of those lines, north and west, from where a castle ends over which the height the mist is
 # held at comes down to the wall's; what stands over the wall there pours over it: a mistfall. 0: none. Not
 # used: the industrial wall had one beside the citadel, over Timasca's main gate, which is to stay clear.
@@ -223,11 +228,14 @@ MIST_EASE_HEAD = 6
 # the bank east of the towers, and over the wall east of the castle north of Aldwell, where the ground behind
 # it is 10 blocks lower. And the industrial wall's: the 52 blocks of the high wall south of Timasca's main
 # gate, from z -572 to the bend, with nothing over the gate itself.
+# Its reach is from the line, which there is 4 blocks further from Timasca than the middle of the wall.
 # The fourth number is the blocks the mist stands over the crest of what it goes over there, and a ninth is
 # the height it goes over at where that crest cannot be measured (0: measured). The crest is one height for
 # the whole stretch, so the mist lies on the wall as a level pool, a few blocks deep, before it goes over: of
 # the rows of blocks along the stretch, from MIST_LIP_ROWS[0] blocks inside the line to MIST_LIP_ROWS[1] past
-# it, the highest, each row by its middle block. Until 2026-12-03 the number was added to the height of the
+# it, the highest, each row by its middle block, and without what is one block thick (see thick_top): the
+# industrial wall's walkway has a chain-link fence on it, 5 blocks high, which mist goes through, and with the
+# fence as the crest the mist lay 6 to 8 blocks over the walkway, on top of the fence (live server). Until 2026-12-03 the number was added to the height of the
 # line (the highest block within 4 of it, evened out) and to MIST_CREST: over the industrial wall, whose
 # walkway is at y 73 to 75 under a parapet to y 79, the mist stood to y 87 to 91, and between the two towers,
 # where the line's height is the towers', to y 100 over a road at y 63: a pillar. The gate is given its
@@ -235,7 +243,7 @@ MIST_EASE_HEAD = 6
 MIST_FALLS = ((0, -1407, -1390, 3, 78, 16, 26, 0.75, 80),
               (0, -1368, -1334, 3, 54, 14, 0, 0, 0),
               (0, -1216, -1186, 3, 54, 14, 0, 0, 0),
-              (1, -572, -520, 2.5, 50, 14, 0, 0, 0))
+              (1, -572, -520, 2.5, 56, 14, 0, 0, 0))
 MIST_LIP_ROWS = (8, 5)
 MIST_FALL_FLAT = 22         # blocks into the woods from a stretch that spills over which the mist's top is level
 MIST_FALL_DRAIN = 1.5       # blocks it rises per block after that, up to what the wall would hold it at without a fall:
@@ -303,6 +311,17 @@ def blur_within(values: np.ndarray, within: np.ndarray, radius: int) -> np.ndarr
     return np.where(weight > 1e-4, total / np.maximum(weight, 1e-4), 0)
 
 
+def thick_top(top: np.ndarray) -> np.ndarray:
+    """
+    `top`, each column's highest block, without what is one block thick: a fence, a pole, a lone post. Each
+    column gets the highest level that some square of 2 by 2 columns around it reaches as a whole.
+    """
+    out = np.pad(top, ((0, 1), (0, 1)), mode="edge")
+    out = np.minimum(np.minimum(out[:-1, :-1], out[1:, :-1]), np.minimum(out[:-1, 1:], out[1:, 1:]))
+    out = np.pad(out, ((1, 0), (1, 0)), mode="edge")
+    return np.maximum(np.maximum(out[:-1, :-1], out[1:, :-1]), np.maximum(out[:-1, 1:], out[1:, 1:]))
+
+
 def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     """The Mistwoods' map: the mist's top and outline (see "Mistwoods map" in docs/TERRAIN_MASKS.md)."""
     solid = mask.solid
@@ -336,6 +355,7 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     # as a crease running into the woods, and a castle's height averaged into a wall's would stand the mist
     # high over the wall beside it.
     wood_top = np.where(wood.any(axis=0), height - 1 - np.argmax(wood[::-1], axis=0), 0) + mask.min_y
+    stout = thick_top(wood_top)
     near_woods = distance_to(woods_within, MIST_SPILL_SOURCE) < MIST_SPILL_SOURCE
     line_z, line_x, line_top, line_castle, line_ease, line_fall, line_lobe, line_far, line_deep, line_fan, line_of, line_level = [], [], [], [], [], [], [], [], [], [], [], []
     for index, line in enumerate(([(x, z) for x, z in MIST_NORTH], [(x, z) for z, x in MIST_WEST])):
@@ -367,7 +387,7 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
                 for k in range(-MIST_LIP_ROWS[0], MIST_LIP_ROWS[1] + 1):
                     # Past the line is north of the north line and west of the west one.
                     at = [(z - k, x) if index == 0 else (z, x - k) for (z, x), s in zip(cells, stretch) if s]
-                    rows.append(np.median([wood_top[z, x] for z, x in at if 0 <= z < size_z and 0 <= x < size_x]))
+                    rows.append(np.median([stout[z, x] for z, x in at if 0 <= z < size_z and 0 <= x < size_x]))
                 level[stretch] = given if given else max(rows) + head
                 fall[stretch] = head
                 far_to[(along >= start) & (along <= end)] = reach
@@ -514,7 +534,9 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     over = line_held[spill_of]
     gone = to_spill.copy()
     lip = over.copy()
-    spilt = np.minimum(ground + line_deep[spill_of] * (1 - spill), over)
+    # It lies on the ground without what is one block thick: a fence on a wall raised it there by a block.
+    bed_of = box_blur(stout, 3)
+    spilt = np.minimum(bed_of + line_deep[spill_of] * (1 - spill), over)
     # No more of it than there is at the wall it comes over.
     thin = (1 - spill) ** 0.5
     share = (flow * np.clip(source, 0, 1))[spill_of]
@@ -556,7 +578,7 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
         past = np.where(mine, here, past)
         spill = np.where(mine, fan_spill, spill)
         over_here = line_held[centre]
-        fan_top = np.minimum(ground + line_deep[centre] * (1 - spill), over_here)
+        fan_top = np.minimum(bed_of + line_deep[centre] * (1 - spill), over_here)
         spilt = np.where(mine, fan_top, spilt)
         gone = np.where(mine, along_fan.clip(0), gone)
         lip = np.where(mine, over_here, lip)

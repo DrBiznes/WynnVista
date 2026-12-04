@@ -45,13 +45,13 @@ const float FUZZ = 10.0;                // blocks above the surface at which its
 const float CALM_SHARE = 0.25;          // of the map's green: up to it, how near a wall is; the rest, how far past it
 const float SPILL_BILLOW = 0.3;         // share of the billows left in mist at a wall
 const float SPILL_DENSE = 3.0;          // times the body's density that spilt mist has
-const float FALL_DENSE = 4.5;           // and where it is falling
-const float LIP_DENSE = 1.2;            // and on the wall it goes over, where it lies as a thin pool before it falls
+const float FALL_DENSE = 7.0;           // and where it is falling: a sheet that lies against a wall's face is 3 to 5 blocks thick
+const float LIP_DENSE = 2.5;            // and on the wall it goes over, where it lies as a thin pool before it falls
 const float LIP_DEEP = 7.0;             // blocks below the lip at which it has its full density
 // A mistfall: mist that has gone over a wall. It crosses the wall's top level, plunges down its far side as a
 // sheet and runs on over the ground behind.
 const float FALL_FAR = 96.0;            // blocks past a wall at which the map's green is full
-const float LIP = 7.0;                  // blocks past the middle of a wall over which the mist stays level: half the wall, and the shoulder it goes over it with
+const float LIP = 7.0;                  // blocks past the border's line over which the mist stays level: the wall's top from the line to its far edge (see MIST_WEST in mask_tool.py)
 const float PLUNGE = 2.0;               // blocks further at which its face drops by a block per block; steeper after
 const float FALL_SKIN = 3.0;            // times as sharp as the body's the surface of spilt mist is: a sheet a few blocks thick has a skin
 const float FALL_OUT = 2.0;             // blocks a second the mist moves away from the wall
@@ -64,7 +64,10 @@ const float STRAND_CUT = 1.6;           // blocks the surface is lower by betwee
 const float FALL_BULGE = 5.5;           // blocks the falling sheet bulges out and in by, once it has fallen
 const float FALL_RAGGED = 22.0;         // this many blocks
 const float FALL_CALM = 0.6;            // and at the lip, where it is smooth
+const float FALL_LEAN = 0.5;            // of that by which it stands out as a whole: against a wall's face the sheet is 3 to 5 blocks thick, and a lump that goes in as far as it goes out leaves a hole
 const float FALL_NEAR = 36.0;           // blocks from the camera at which falling mist is whole: a fall is seen from its foot
+const float LIP_NEAR = 30.0;            // and the pool on the wall, for a camera in it; for one above it nothing of it is thinned: it is too thin to hide much
+const float LIP_ABOVE = 5.0;            // blocks over the pool from which a camera is above it
 const float FALL_FRAY = 3.5;            // blocks the fine noise frays the face of a fall by once it is spray, 1.2 at the lip: it tumbles
 // Spray: the further a fall has come down, the more it spreads and blows away. Its surface loses its skin,
 // it thins, its lumps stand further out, and it is wider along the wall.
@@ -75,6 +78,7 @@ const float SPRAY_THIN = 0.8;           // share of its density left
 const float SPRAY_OUT = 0.75;           // of a lump's size by which the lumps stand out more than in
 const float SPRAY_EDGE = 0.07;          // share of the map's outline at which it is whole, where the rest needs 0.3
 const float POOL_FLAT = 0.85;           // share of the billows taken out of the mist that stands level behind a fall
+const float FOOT = 4.0;                 // blocks past where a fall's face comes down to what lies on the ground from which the mist under it is lying mist
 const float SPLASH = 0.2;               // blocks the mist stands up by at the foot of a fall, per block it fell
 const float SPLASH_MOST = 40.0;         // blocks of fall that count for that
 const float SPLASH_REACH = 14.0;        // blocks from the foot at which it is down to 1/e
@@ -259,10 +263,13 @@ vec3 mist(vec3 p, int detail) {
         float bank = lying + splash * (0.4 + 1.2 * lump) - y;
         top = max(top, lying + splash);
         float sheet = max(bank, falling);
-        float inFall = smoothstep(-2.0, 2.0, falling - bank);
+        // What is under the face of a fall is falling, down to the foot: the map lays mist on whatever is
+        // behind the line, which at a wall with a sloping face is the face, and as lying mist, with less
+        // than half the density, the fall on such a wall could be seen through from in front.
+        float inFall = max(smoothstep(-2.0, 2.0, falling - bank), 1.0 - smoothstep(0.0, FOOT, foot));
         fell = spilt * inFall;
         spray = inFall * smoothstep(SPRAY_FROM, SPRAY_FULL, drop);
-        sheet += mix(FALL_CALM, FALL_BULGE, ragged) * (2.0 * lump - 1.0 + SPRAY_OUT * spray) - STRAND_CUT * between * mix(0.4, 1.0, ragged);
+        sheet += mix(FALL_CALM, FALL_BULGE, ragged) * (2.0 * lump - 1.0 + FALL_LEAN + SPRAY_OUT * spray) - STRAND_CUT * between * mix(0.4, 1.0, ragged);
         // As spray it is wider along the wall: the map thins a fall out towards the ends of its stretch.
         thin = smoothstep(0.0, mix(0.3, SPRAY_EDGE, spray), area) * (1.0 - STRAND_VEIL * spilt * between);
         // Spilt mist is a few blocks deep where the body is a hundred: with the body's density and its soft
@@ -274,7 +281,8 @@ vec3 mist(vec3 p, int detail) {
         // The march's step is 0.7 of the depth over the ray's climb, which is at least a half: for a depth
         // that is a distance, and a sharpened one, that is as much too long.
         slack = max(-under - FUZZ, 0.0) * (1.0 - 0.5 / sharp) * spilt;
-        clearRange = mix(NEAR_RANGE, FALL_NEAR, fell);
+        float onWall = smoothstep(0.0, 1.5, gone) * (1.0 - smoothstep(LIP, LIP + 4.0, gone));
+        clearRange = mix(mix(NEAR_RANGE, FALL_NEAR, fell), mix(LIP_NEAR, 2.5, smoothstep(1.0, LIP_ABOVE, uCameraY - lip)), onWall);
     }
     // In blocks on a fall, whose depth is sharpened; a share of the body's on the pool behind one.
     float fray = mix(WISP * (1.0 - 0.6 * pooled), mix(1.2, FALL_FRAY, spray) * mix(FALL_SKIN, SPRAY_SKIN, spray), fell);
