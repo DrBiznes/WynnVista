@@ -1,6 +1,6 @@
 # Mistwoods mist: restart plan
 
-Date: 2026-12-01. The body of the mist is built on the branch `mistwoods-restart`, has been run in the fixture and has been seen on the live server, with and without a shader pack (see "Built so far"). It is the foundation the rest is built on; what comes next, in order, is under "Next steps". The first version (`MistwoodsMist`, `mistwoods_mist.fsh`, branch `mistwoods`, 2026-11-20) is to be replaced; its terrain mask (`masks/mistwoods.wvmask`) and the mask tool are kept.
+Date: 2026-12-01; steps 1 to 3 approved on the look 2026-12-04 (see "Review of steps 1 to 3"). The body of the mist is built on the branch `mistwoods-restart`, has been run in the fixture and has been seen on the live server, with and without a shader pack (see "Built so far"). It is the foundation the rest is built on; what comes next, in order, is under "Next steps". The first version (`MistwoodsMist`, `mistwoods_mist.fsh`, branch `mistwoods`, 2026-11-20) is to be replaced; its terrain mask (`masks/mistwoods.wvmask`) and the mask tool are kept.
 
 ## Why the first version is dropped
 
@@ -58,9 +58,22 @@ Differences from the approach above:
 - **Hardly any spill on Hyloch's side by the rule.** Hyloch stands higher than its wall and the castles there are not walls, so by the map's rule (lower ground behind a wall) nothing goes over them, and the mist piles up against them. The one place it goes over there is placed by hand: the gate between the two towers beside the citadel, into Highlands Gate, which is Hyloch's mistfall (decided 2026-12-01).
 - **The colour is a constant**, not the biome's fog colour: the client knows that only inside the biome. It is a little greyer than the sage first chosen (0.89, 0.94, 0.90), which read as mint once the sky's blue was taken out of the light.
 
+## Review of steps 1 to 3 (2026-12-04)
+
+Steps 1 to 3 below are approved by the maintainer on the look (2026-12-04), from a review shoot in the fixture. No second pass of light and colour: what is left of it goes into step 4, with the work specific to Wynn-Photon.
+
+The shoot: ten views at noon (time 6000), sunset (12500) and midnight (18000), each under no pack, Wynn-Photon, Complementary Reimagined and BSL, 1280x720, Voxy, MAIN mask. The views (x y z yaw pitch): Fort Tericen `-1231 150 -1033 10 15`; above the woods `-1300 270 -1010 0 35`; Timasca at the industrial wall `-1700 78 -546 -90 -8` and further off `-1745 100 -546 -90 5`; the citadel's wall `-1480 232 -760 -90 20`; the eastern mountains `-1000 225 -700 90 15`; Highlands Gate `-1372 84 -900 0 0`; the pool east of Hyloch's wall `-1030 125 -1050 45 30`; the industrial wall's fall from the side `-1652 100 -610 0 20`; the walkway pool `-1634.5 76.5 -585 0 0`. Contact sheets, one per hour and half of the views, the four setups side by side: `build/mist-review/sheets/` (ignored, not in the repository).
+
+What it showed:
+
+- **Shape.** The body, the borders, the spills, the falls and the pools are the same under all four setups.
+- **Colour, measured** (mean colour over patches of mist in four of the views). At noon no pack and Complementary are nearly the same, pale grey-white with a little cyan; Wynn-Photon is a little warmer and has the best-shaded billows; BSL is the bluest and darkest. At sunset the mist's warmth ranges from none without a pack (cool and dark grey, brightness 0.21 to 0.34) through a little under Complementary (the brightest, 0.35 to 0.46, nearly neutral) and some under BSL to strong orange under Wynn-Photon. At midnight no pack is the darkest (0.09 to 0.14), Wynn-Photon the brightest (0.14 to 0.19), BSL teal.
+- **The packs' own skies.** Much of BSL's blue is its own fog and clouds over the whole scene: from the mountains at noon little can be seen, and from the citadel the billows lose their shape. Without a pack and under Complementary the game's flat clouds cut through the mist's top in the high views, and are orange at sunset under Complementary. At midnight under Wynn-Photon the three high views show only Photon's own cloud layer.
+- **Not shown.** The pool east of Hyloch's wall hardly shows from the view chosen. The fixture has no biome fog, so the hand-over is not in the shoot.
+
 ## Next steps (decided 2026-12-01)
 
-In this order:
+In this order (steps 1 to 3 approved 2026-12-04, see the review above):
 
 1. **Light and colour.** How the mist is lit and what colour it has, by day, at sunset and at night, with and without a shader pack. First pass done (2026-12-01): no clipped tops without a pack, the same look under all supported packs in the fixture (see WORLD_EFFECTS.md, "Mistwoods mist", Light). Not yet seen on the live server. How light reaches into the mist for a camera inside it does not matter: the effect is only seen from outside and goes out inside the biome's fog.
 2. **Borders and spills.** Where the mist ends and where it goes over, above all around Timasca and along the industrial district's border wall, towards the south-east border. Also how the mist behaves where it stands against the citadel, which is far higher than it, as the citadel's wall comes to the two low borders beside it: Hyloch's side and the industrial side. First pass done (2026-12-01, fixture only; see WORLD_EFFECTS.md, "Mistwoods mist", Borders and Spills):
@@ -87,7 +100,7 @@ In this order:
    - **A little higher behind the industrial wall** (2026-12-03, the maintainer: with the larger fall, the mist behind the wall came down to it a little too steeply and looked lower than the pool on the wall). Behind the fall's stretch the top stands 2.5 blocks over the height the mist goes over at, from 8 blocks behind the line (y 81 to 82 where it was 79.5), and rises by 1.2 blocks per block past the level stretch where it rose by 1.5 (`MIST_FALL_STAND`, `MIST_FALL_DRAIN`, each per line). Some 3,700 columns changed, all behind the industrial wall; the pool on the wall, the fall and Hyloch's side are as they were (`bw1-*`, fixture only, with no frame from before to set beside it).
    - **A pool where the woods end without a wall** (2026-12-04, the maintainer on the live server: east of the castle at the east end of Hyloch's wall, where trees stand outside the walls, the mist has a good shape but ends abruptly). No new effect: the mist's rim there feeds a mistpool, which lies along the rim and on the lawn north of the castle and thins out over some 30 blocks (`MIST_POOL_SEEPS`, see TERRAIN_MASKS.md, Mistpools). Fixture, no pack, noon and midnight, from the place of the maintainer's screenshot (`seep1-*`); no frame from before in the fixture.
    - Open: the look on the live server; the check under Complementary Reimagined and BSL; the falls watched in motion (measured in the fixture, not watched); pools at gates where no mist goes over (none are placed: a pool needs spilt mist to spread from); pools are not drawn past 260 to 390 blocks, where the LODs' heights no longer match the map's.
-4. **Compatibility patches.** What is specific to the pairing of WynnVista and Wynn-Photon, on either side.
+4. **Compatibility patches.** What is specific to the pairing of WynnVista and Wynn-Photon, on either side. Also the rest of light and colour, from the review of 2026-12-04: whether the sunset and night tints and brightness should be brought closer together across the setups, and Wynn-Photon's own look of the mist.
 5. **Performance and culling** (added 2026-12-01; last, after the patches, so that it is measured on the final look of the mist). The aim is to pay for the march only where the mist can be seen:
    - **Only inside Fruma.** Fruma is ringed by a huge mountain border, so from outside it the mist is not in view and nothing of it should be drawn or marched. This needs the polygon test on the camera's position from "Fruma zone" below, with a short fade at the border. This is the largest saving and comes first.
    - **Out of view inside Fruma.** Skip the pass when the mist's volume (its map rectangle and top height) is outside the view frustum, or the camera is too far for it to show, and when the hand-over to the biome's fog is fully faded out.
