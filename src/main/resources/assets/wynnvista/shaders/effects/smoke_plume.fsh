@@ -73,8 +73,8 @@ void effect() {
             // Pale ash scatters light many times over, so the shaded side stays a light grey-blue rather
             // than going dark: the sun term keeps a floor and the sky fills in the rest.
             vec3 albedo = mix(vec3(0.66, 0.65, 0.64), vec3(0.97, 0.97, 0.98), smoothstep(0.0, 0.4, u));
-            vec3 lit = albedo * (ambient * mix(0.85, 1.0, u) * (0.55 + 0.2 * shade)
-                    + sunLight * mix(0.22, 0.6, shade));
+            vec3 lit = albedo * lightOn(ambient, mix(0.85, 1.0, u) * (0.55 + 0.2 * shade),
+                    mix(0.22, 0.6, shade), CARD);
             lit += vec3(1.0, 0.34, 0.07) * uGlow * exp(-q.y / 20.0);
             float alpha = 1.0 - exp(-d * EXTINCTION * dt);
             colour += transmittance * alpha * lit;

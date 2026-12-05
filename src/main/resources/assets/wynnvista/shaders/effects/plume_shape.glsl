@@ -7,6 +7,13 @@ uniform float uScroll;        // blocks the noise pattern has risen
 
 const float NOISE_PERIOD = 1280.0;      // blocks per noise texture repeat at the base octave
 
+// Under a pack with a light card (lightOn() in scene.glsl): how much of the pack's sun or moon light and of
+// its sky light a full share of the smoke's is, and the share of that light's hue the smoke takes on. The
+// shares are low because ash is grey: a grey surface looks as a white one does in less light, and the card
+// holds the pack's tone curve, which a grey laid over a brightly lit white would not follow. With 0.7 and 1
+// the plume was as bright in shade as in the sun, a pale olive at sunset and lit up at night.
+const vec3 CARD = vec3(0.35, 0.5, 0.5);
+
 /**
  * Position inside the bent, widening column: x = distance from the axis as a fraction of the radius,
  * y = height as a fraction of the column, zw = offset from the axis. x >= 1 means outside.

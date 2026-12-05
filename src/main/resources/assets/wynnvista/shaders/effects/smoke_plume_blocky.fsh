@@ -109,8 +109,8 @@ void marchLevel(int level, vec3 dir, float limit, float bottom, float bottomFade
                 albedo *= 0.8 + 0.2 * h.x;
                 // The face the ray enters by is shaded as a block's would be: top brightest, underside darkest.
                 float face = lo.y >= max(lo.x, lo.z) ? (stride.y < 0.0 ? 1.0 : 0.7) : (lo.x >= lo.z ? 0.82 : 0.9);
-                vec3 lit = albedo * face * (ambient * mix(0.85, 1.0, u) * (0.55 + 0.2 * shade)
-                        + sunLight * mix(0.22, 0.6, shade));
+                vec3 lit = albedo * face * lightOn(ambient, mix(0.85, 1.0, u) * (0.55 + 0.2 * shade),
+                        mix(0.22, 0.6, shade), CARD);
                 lit += vec3(1.0, 0.34, 0.07) * uGlow * exp(-q.y / 20.0);
                 // Cubes fade out just in front of the camera instead of filling the view with one face.
                 float nearFade = smoothstep(size, size * 3.0, length(centre - origin) * size);

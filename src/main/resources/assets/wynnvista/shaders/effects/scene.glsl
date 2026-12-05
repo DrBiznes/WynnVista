@@ -359,6 +359,8 @@ const float BRIGHTEST = 2.0;
 
 /** Set by skyLight(): the sun or moon light on the effect. */
 vec3 sunLight = vec3(0.0);
+/** Set by skyLight(): whether a pack's light card lights the effect in place of that (see lightOn). */
+bool cardLit = false;
 
 float luminance(vec3 colour) {
     return dot(colour, vec3(0.2126, 0.7152, 0.0722));
@@ -386,6 +388,14 @@ vec4 lightCard(float direct, float sky) {
 }
 
 /**
+ * `colour` at its own brightness with `share` of its hue. An effect takes only a part of the hue of a light
+ * card's light: with all of it, it has the colour of the pack's haze and is lost in it.
+ */
+vec3 hueShare(vec3 colour, float share) {
+    return mix(vec3(luminance(colour)), colour, share);
+}
+
+/**
  * The light on a part of an effect seen at an elevation whose sine is `up`: returns its sky light and sets
  * sunLight, given the `ambient` and `sun` of the effect's own model. Without a shader pack those are used,
  * the sky light tinted by the game's fog colour. Under one, the pack has drawn, exposed and graded a sky the
@@ -398,6 +408,9 @@ vec4 lightCard(float direct, float sky) {
  */
 vec3 skyLight(vec3 ambient, vec3 sun, float up) {
     sunLight = sun;
+    cardLit = lightCard(0.0, 0.0).a > 0.5;
+    // The card takes the place of the sky the probe saw: lightOn() uses neither of the two lights.
+    if (cardLit) return ambient;
     if (uSkyMatch < 0.5) return mix(ambient, uFogColor, 0.45);
     vec4 sky = skyAt(up, false);
     if (sky.r < 0.0) return ambient;
@@ -409,6 +422,18 @@ vec3 skyLight(vec3 ambient, vec3 sun, float up) {
     vec3 hue = mix(sun / max(luminance(sun), 1.0e-3), bright / max(luminance(bright), 1.0e-3), clouds);
     sunLight = SUN_SHARE * most * hue;
     return SKY_SHARE * seen * follow * mix(ambient / max(luminance(ambient), 1.0e-3), sky.rgb / seen, SKY_HUE);
+}
+
+/**
+ * The light on a part of an effect that takes `sky` of its sky light and `sun` of its sun or moon light,
+ * before its own colour; call skyLight() first, which returns the `ambient`. Under a pack with a light card
+ * it is what that pack's light makes of a white, matt surface, exposed and graded as the rest of its image:
+ * `card` holds how much of the pack's sun or moon light (x) and of its sky light (y) a full share is, and the
+ * share of that light's hue the effect takes on (z). Otherwise it is the sky light and sunLight of skyLight().
+ */
+vec3 lightOn(vec3 ambient, float sky, float sun, vec3 card) {
+    if (cardLit) return hueShare(lightCard(card.x * sun, card.y * sky).rgb, card.z);
+    return ambient * sky + sunLight * sun;
 }
 
 const float NOISE_SIZE = 32.0;

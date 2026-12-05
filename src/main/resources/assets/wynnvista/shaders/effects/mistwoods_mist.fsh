@@ -393,7 +393,7 @@ vec3 lightOnMist(float open, float direct) {
         float strong = 1.0 - min(card.r, min(card.g, card.b)) / max(max(card.r, max(card.g, card.b)), 1.0e-3);
         vec3 own = mix(MIST, vec3(luminance(MIST)), clamp(2.0 * strong, 0.0, 1.0));
         // No light of its own at night: the pack's moon lights it.
-        return own * mix(vec3(luminance(card.rgb)), card.rgb, CARD_TINT);
+        return own * hueShare(card.rgb, CARD_TINT);
     }
     return rollOff(skyOnMist * open + sunOnMist * direct + nightOnMist);
 }
@@ -481,7 +481,7 @@ void effect() {
     vec3 ambient = skyLight(uAmbient, uLightColor, SKY_ABOVE);
     // The mist takes the sky's brightness and only half of its hue: a blue sky on the sage of the mist
     // would turn it cyan.
-    vec3 sky = MIST * mix(vec3(luminance(ambient)), ambient, SKY_TINT);
+    vec3 sky = MIST * hueShare(ambient, SKY_TINT);
     float towards = dot(dir, uLightDir);
     sunSeen = min(0.6 * phase(towards, 0.55) + 0.4 * phase(towards, -0.25), FORWARD_MOST);
     vec3 sun = MIST * SUN_SHARE_MIST * sunLight * sunSeen;
