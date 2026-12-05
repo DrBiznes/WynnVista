@@ -446,6 +446,7 @@ public final class WorldEffects {
         // A reflection is cut off by what the reflected ray meets, and a half-resolution march is put on the
         // edges when it is upsampled.
         program.set("uEdges", scene.edges() && !mirror && !half ? 1f : 0f);
+        program.set("uEdgePower", effect.edgeSharePower());
         if (mirror) {
             program.set("uMirror", 1, (float) ((Math.floorMod(frame.worldTime(), RIPPLE_TICKS) + frame.tickProgress()) / 20.0));
             program.set("uMirrorCamera", (float) (frame.cameraX() - Math.floor(frame.cameraX() / RIPPLE_PERIOD) * RIPPLE_PERIOD),
@@ -481,7 +482,7 @@ public final class WorldEffects {
             program.set("uLightCardOn", 1f);
         }
         if (half) {
-            drawHalfResolution(program, scene, width, height, x0, y0, x1, y1);
+            drawHalfResolution(program, scene, effect.edgeSharePower(), width, height, x0, y0, x1, y1);
         } else {
             GL11C.glScissor(x0, y0, x1 - x0, y1 - y0);
             GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
@@ -747,8 +748,8 @@ public final class WorldEffects {
      * Marches the bound effect into a half-size buffer, then composites it over the world image with
      * {@code upsample.fsh}. Called with the effect's program bound and its uniforms set for the half-size target.
      */
-    private static void drawHalfResolution(EffectProgram program, Scene scene, int width, int height, int x0, int y0,
-                                           int x1, int y1) {
+    private static void drawHalfResolution(EffectProgram program, Scene scene, float edgePower, int width, int height,
+                                           int x0, int y0, int x1, int y1) {
         int lowWidth = (width + 1) / 2;
         int lowHeight = (height + 1) / 2;
         if (lowFramebuffer == 0 || lowWidth != lowSizeX || lowHeight != lowSizeY) createLowResolution(lowWidth, lowHeight);
@@ -773,6 +774,7 @@ public final class WorldEffects {
         upsample.use();
         setScene(upsample, scene, width, height);
         upsample.set("uEdges", scene.edges() ? 1f : 0f);
+        upsample.set("uEdgePower", edgePower);
         upsample.set("uLowColor", 3);
         upsample.set("uLowDistance", 4);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);

@@ -31,6 +31,7 @@ uniform vec3 uMirrorCamera;   // the camera's place in the ripple pattern, which
 uniform vec3 uWater;          // how much the pack's water reflects: x: seen from straight above, y: exponent of the rise towards a grazing view, z: strength
 uniform sampler2D uSceneResolved;  // a shader pack's distance to the scene, resolved over frames as its image is (see sceneEdge)
 uniform float uEdges;         // 1 while that is bound and this pass steadies the effect along terrain edges with it
+uniform float uEdgePower;     // the power the near surface's share of an edge pixel is raised to: 2 for a dark effect, 1 for a light one (see sceneEdge)
 uniform sampler2D uLowDistance;    // the distance each march of the half-resolution path went to (see halfCovers)
 uniform float uFixup;         // 1 while an effect is marched at full size on the pixels its half-resolution marches do not cover
 uniform sampler2D uLightCard;      // a shader pack's light card: what its light makes of a white, matt surface in its finished image (see lightCard)
@@ -173,8 +174,12 @@ bool sceneEdge(vec2 uv, vec2 ndc, out float near, out float far, out float nearS
     float share = clamp((farCode - resolved) / (farCode - nearCode), 0.0, 1.0);
     // The image on an edge pixel is the pack's blend of the near surface with what it drew behind it, its sky
     // where an effect is the first thing there. Left in by the near surface's full share, that sky is a light
-    // rim around terrain in front of a dark effect; the square leaves a little over half of it at most.
-    nearShare = share * share;
+    // rim around terrain in front of a dark effect; the square leaves a little over half of it at most. In
+    // front of a light effect the square does harm instead: a vine or hanging grass, all holes and strands a
+    // pixel wide, has a share of about a half on every pixel, and with a quarter it was three quarters mist,
+    // a pale ghost of itself, whenever the pack's distance was not settled on single strands: while the
+    // camera moved and for a second after. Such an effect takes the share as it is.
+    nearShare = pow(share, uEdgePower);
     return true;
 }
 

@@ -32,6 +32,14 @@ public interface WorldEffect {
     default boolean halfResolution() { return true; }
 
     /**
+     * The power to which the near surface's share of an edge pixel is raised under a shader pack that tells the
+     * shares ({@code sceneEdge()} in {@code scene.glsl}): 2 for an effect darker than the sky behind it, which
+     * would otherwise leave a light rim around the terrain in front of it, 1 for a light effect, which the
+     * square lays over thin plants in front of it.
+     */
+    default float edgeSharePower() { return 2; }
+
+    /**
      * Terrain map this effect reads as {@code uTerrainMap}: a PNG under
      * {@code assets/wynnvista/textures/effects/}, one texel per block column; null for none.
      */

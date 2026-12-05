@@ -73,6 +73,8 @@ public final class MistwoodsMist implements WorldEffect {
     }
     @Override public String shader() { return "mistwoods_mist.fsh"; }
     @Override public String terrainMap() { return MAP; }
+    /** The mist is light: squared, a vine's share of its pixels let the mist behind it through as a pale ghost. */
+    @Override public float edgeSharePower() { return 0.5f; }
     /** The woods' water lies under the mist. */
     @Override public boolean reflects() { return false; }
     /** Aldwell. */
