@@ -31,6 +31,8 @@ uniform vec3 uMirrorCamera;   // the camera's place in the ripple pattern, which
 uniform vec3 uWater;          // how much the pack's water reflects: x: seen from straight above, y: exponent of the rise towards a grazing view, z: strength
 uniform sampler2D uSceneResolved;  // a shader pack's distance to the scene, resolved over frames as its image is (see sceneEdge)
 uniform float uEdges;         // 1 while that is bound and this pass steadies the effect along terrain edges with it
+uniform sampler2D uLightCard;      // a shader pack's light card: what its light makes of a white, matt surface in its finished image (see lightCard)
+uniform float uLightCardOn;   // 1 while that is bound
 uniform int uSteps;           // ray-march samples, already reduced for small or distant effects
 uniform int uOctaves;         // noise octaves worth sampling at this distance
 
@@ -321,6 +323,27 @@ vec3 sunLight = vec3(0.0);
 
 float luminance(vec3 colour) {
     return dot(colour, vec3(0.2126, 0.7152, 0.0722));
+}
+
+const vec2 CARD_SIZE = vec2(32.0, 16.0);    // texels of a light card
+const float CARD_RANGE = 2.0;               // the most of either light it holds
+
+/**
+ * A shader pack's light card: the colour a white, matt surface has in the pack's finished image when it gets
+ * `direct` of the pack's sun or moon light (1: facing it, unshadowed) and `sky` of its sky light (1: under
+ * the open sky). The pack has put its own exposure, tone mapping and grading into it, so the result is a
+ * colour of the image the effects are drawn over. Alpha 0 when there is no card, or the pack has not written
+ * it: the effect then lights itself from the sky the probe saw.
+ */
+vec4 lightCard(float direct, float sky) {
+    if (uLightCardOn < 0.5) return vec4(0.0);
+    vec2 at = clamp(vec2(direct, sky) / CARD_RANGE, 0.0, 1.0) * (CARD_SIZE - 1.0);
+    ivec2 low = min(ivec2(at), ivec2(CARD_SIZE) - 2);
+    vec2 part = at - vec2(low);
+    vec4 card = mix(mix(texelFetch(uLightCard, low, 0), texelFetch(uLightCard, low + ivec2(1, 0), 0), part.x),
+            mix(texelFetch(uLightCard, low + ivec2(0, 1), 0), texelFetch(uLightCard, low + ivec2(1, 1), 0), part.x),
+            part.y);
+    return card.a < 0.99 ? vec4(0.0) : card;
 }
 
 /**

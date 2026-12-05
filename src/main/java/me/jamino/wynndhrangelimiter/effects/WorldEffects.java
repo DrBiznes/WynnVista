@@ -92,6 +92,13 @@ public final class WorldEffects {
      * frames ({@link FogModel#resolvedDistanceBuffer}): one 16-bit channel.
      */
     static final int RESOLVED_DISTANCE_FORMAT = GL30C.GL_R16;
+    /**
+     * Size and internal format of the buffer in which a shader pack keeps its light card
+     * ({@link FogModel#lightCardBuffer}).
+     */
+    static final int LIGHT_CARD_WIDTH = 32;
+    static final int LIGHT_CARD_HEIGHT = 16;
+    static final int LIGHT_CARD_FORMAT = GL11C.GL_RGBA16;
     private static final Map<String, EffectProgram> PROGRAMS = new HashMap<>();
     private static final Map<String, FogProbe> FOG_PROBES = new HashMap<>();
     private static FogProbe clearProbe;
@@ -108,6 +115,8 @@ public final class WorldEffects {
     private static final Map<String, Integer> TERRAIN_MAPS = new HashMap<>();
     /** Texture unit of an effect's bake while the effect is drawn. */
     private static final int BAKE_UNIT = 15;
+    /** Texture unit of a shader pack's light card while an effect is marched; the upsample pass has it otherwise. */
+    private static final int LIGHT_CARD_UNIT = 4;
     /** Each effect's bake ({@link WorldEffect#bake}) by effect id; only for an effect whose bake shader linked. */
     private static final Map<String, Baked> BAKED = new HashMap<>();
     private static String loggedState = "";
@@ -161,7 +170,7 @@ public final class WorldEffects {
      */
     private record Scene(Matrix4f forward, Matrix4f inverse, LodDepth.Layer lod, CloudLayer.Layer clouds,
                          float cloudHeight, float cameraY, FogModel fog, FogTable.Range fogRange,
-                         boolean packClouds, boolean probes, boolean edges) {}
+                         boolean packClouds, boolean probes, boolean edges, int lightCard) {}
 
     /**
      * One effect's readings of the world image, side by side in a small texture: the fog measurement, then the
@@ -302,8 +311,12 @@ public final class WorldEffects {
         int height = main.textureHeight;
         int resolvedDistance = known == null || !ModConfig.effectPackEdges() ? 0
                 : resolvedDistance(known.resolvedDistanceBuffer(), width, height);
+        // What the pack's light makes of a white surface, for effects that are lit by it.
+        int lightCard = known == null || !frame.packLighting() ? 0
+                : packBuffer(known.lightCardBuffer(), LIGHT_CARD_FORMAT, LIGHT_CARD_WIDTH, LIGHT_CARD_HEIGHT);
         logState(visible.size() + " drawn with " + (lod == null ? "vanilla depth only" : "vanilla + LOD depth")
                 + (resolvedDistance != 0 ? ", edges steadied by the pack" : "")
+                + (lightCard != 0 ? ", lit by the pack's light card" : "")
                 + (clouds != null ? ", under a cloud layer" : packTextures != null ? ", under the pack's clouds" : "")
                 + ", fog: " + (fog == null ? "measured" : fog.name())
                 + (!mirrored ? "" : ", mirrored in " + (opaqueDepth > 0 && lodWater ? "vanilla and LOD"
@@ -316,7 +329,7 @@ public final class WorldEffects {
         Scene scene = new Scene(viewProjection, new Matrix4f(viewProjection).invert(), lod, clouds, cloudHeight,
                 (float) frame.cameraY(), fog,
                 FogTable.range(frame.cameraX(), frame.cameraZ(), boxes), packTextures != null, probes,
-                resolvedDistance != 0);
+                resolvedDistance != 0, lightCard);
 
         GlState saved = GlState.capture();
         try {
@@ -463,6 +476,10 @@ public final class WorldEffects {
             bind(BAKE_UNIT, GL11C.GL_TEXTURE_2D, baked.texture);
             program.set("uBake", BAKE_UNIT);
         }
+        if (scene.lightCard() != 0) {
+            bind(LIGHT_CARD_UNIT, GL11C.GL_TEXTURE_2D, scene.lightCard());
+            program.set("uLightCardOn", 1f);
+        }
         if (half) {
             drawHalfResolution(scene, width, height, x0, y0, x1, y1);
         } else {
@@ -515,6 +532,8 @@ public final class WorldEffects {
         program.set("uViewSize", (float) targetWidth, (float) targetHeight);
         program.set("uSceneResolved", 5);
         program.set("uEdges", 0f);
+        program.set("uLightCard", LIGHT_CARD_UNIT);
+        program.set("uLightCardOn", 0f);
     }
 
     /**
@@ -523,6 +542,14 @@ public final class WorldEffects {
      * of the view's size and in {@link #RESOLVED_DISTANCE_FORMAT}, which no buffer of stock Photon is.
      */
     private static int resolvedDistance(int index, int width, int height) {
+        return packBuffer(index, RESOLVED_DISTANCE_FORMAT, width, height);
+    }
+
+    /**
+     * GL name of the active shader pack's {@code colortex<index>} when it has that internal format and size,
+     * 0 when it does not or there is no such buffer.
+     */
+    private static int packBuffer(int index, int format, int width, int height) {
         int texture = index < 0 ? 0 : IrisSupport.packColorTexture(index);
         if (texture <= 0) return 0;
         int active = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
@@ -530,7 +557,7 @@ public final class WorldEffects {
         int bound = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
         boolean held = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT)
-                == RESOLVED_DISTANCE_FORMAT
+                == format
                 && GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_WIDTH) == width
                 && GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_HEIGHT) == height;
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, bound);

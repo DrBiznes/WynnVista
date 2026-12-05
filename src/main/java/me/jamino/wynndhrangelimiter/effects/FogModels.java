@@ -179,6 +179,16 @@ public final class FogModels {
             return 20;
         }
 
+        /**
+         * Wynn-Photon keeps what its light makes of a white surface, after its exposure, tone mapping and
+         * grading, in {@code colortex21} ({@code program/wynn_light_card.fsh} there). Photon itself has no
+         * such buffer.
+         */
+        @Override
+        public int lightCardBuffer() {
+            return 21;
+        }
+
         /** How strongly a haze of the pack's colour setting dims what is behind it, as one number. */
         private static float brightness(EffectFog.PackOptions pack, String suffix, float r, float g, float b) {
             return (float) (0.2126 * Math.pow(number(pack, "AIR_FOG_RAYLEIGH_R" + suffix, r), 2.2)

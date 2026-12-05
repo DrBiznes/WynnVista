@@ -116,6 +116,12 @@ const float FORWARD_MOST = 1.5;         // the most the light seen towards the s
 const float SKY_DEEP = 0.4;             // share of the sky's light left deep in the mist
 const float SKY_TOP = 0.8;              // and at its top: the sun, not the sky, shapes the billows
 const float SKY_ABOVE = 0.3;            // sine of the elevation of the sky the mist is lit by
+// Under a pack that keeps a light card (Wynn-Photon) the mist is lit by the pack's own light, not by the look
+// of its sky: these are the shares of that light a white surface would get that the mist gets.
+const float CARD_SUN = 1.3;             // of the sun's or moon's, where nothing shades it and seen across the light
+const float CARD_SKY = 0.7;             // of the sky's, at the top of the mist
+const float CARD_HOLLOW = 0.4;          // share of the sky's light left where the sun's does not reach: when the sun is low the pack's light is nearly all sky, and without this the billows have no shape
+const float CARD_TINT = 0.5;            // share of that light's hue the mist takes on: it is white water, and with all of it the mist is the colour of the pack's haze and is lost in it
 // The lit mist is rolled off towards a white below 1, so the sunlit tops keep their shape instead of clipping.
 const float KNEE = 0.65;                // brightness up to which the light is left as it is
 const float WHITE = 0.95;               // the brightness it rolls off towards
@@ -360,12 +366,36 @@ float sunThrough(vec3 p) {
     return 0.75 * exp(-SHADE * depth) + 0.25 * exp(-0.25 * SHADE * depth);
 }
 
+// The light of this frame, set by effect(): the sky's and the sun's or moon's on the mist, its own at night,
+// and how much brighter the sun's is seen towards it.
+vec3 skyOnMist = vec3(0.0);
+vec3 sunOnMist = vec3(0.0);
+vec3 nightOnMist = vec3(0.0);
+float sunSeen = 1.0;
+
 /** `lit` with its brightness rolled off above KNEE towards WHITE, keeping its hue. */
 vec3 rollOff(vec3 lit) {
     float l = luminance(lit);
     if (l <= KNEE) return lit;
     float range = WHITE - KNEE;
     return lit * (KNEE + range * (1.0 - exp(-(l - KNEE) / range))) / l;
+}
+
+/**
+ * The mist's colour where `open` of the sky's light (SKY_DEEP deep down to SKY_TOP at the top) and `direct`
+ * of the sun's or moon's reach it. Under a pack with a light card it is what that pack's light makes of the
+ * mist, exposed and graded as the rest of its image; otherwise the mist's own light, rolled off.
+ */
+vec3 lightOnMist(float open, float direct) {
+    vec4 card = lightCard(CARD_SUN * sunSeen * direct, CARD_SKY * open * mix(CARD_HOLLOW, 1.0, min(direct, 1.0)));
+    if (card.a > 0.5) {
+        // The mist's sage only in a light that is near white: on a sunset's gold it is olive.
+        float strong = 1.0 - min(card.r, min(card.g, card.b)) / max(max(card.r, max(card.g, card.b)), 1.0e-3);
+        vec3 own = mix(MIST, vec3(luminance(MIST)), clamp(2.0 * strong, 0.0, 1.0));
+        // No light of its own at night: the pack's moon lights it.
+        return own * mix(vec3(luminance(card.rgb)), card.rgb, CARD_TINT);
+    }
+    return rollOff(skyOnMist * open + sunOnMist * direct + nightOnMist);
 }
 
 /**
@@ -453,9 +483,12 @@ void effect() {
     // would turn it cyan.
     vec3 sky = MIST * mix(vec3(luminance(ambient)), ambient, SKY_TINT);
     float towards = dot(dir, uLightDir);
-    vec3 sun = MIST * SUN_SHARE_MIST * sunLight
-            * min(0.6 * phase(towards, 0.55) + 0.4 * phase(towards, -0.25), FORWARD_MOST);
+    sunSeen = min(0.6 * phase(towards, 0.55) + 0.4 * phase(towards, -0.25), FORWARD_MOST);
+    vec3 sun = MIST * SUN_SHARE_MIST * sunLight * sunSeen;
     vec3 night = NIGHT_LIGHT * uGlow;
+    skyOnMist = sky;
+    sunOnMist = sun;
+    nightOnMist = night;
     // The biome's fog as it is on the screen: the game's fog colour, which WynnIris keeps from going black.
     vec3 biomeFog = uFogColor * max(1.0, FOG_FLOOR / max(luminance(uFogColor), 1.0e-4));
 
@@ -530,7 +563,7 @@ void effect() {
             // between here and the sun. Deep in the mist neither is worth the samples.
             float open = exp(-here.y / AMBIENT_DEPTH);
             float direct = transmittance > 0.08 ? sunThrough(p) : 0.0;
-            lit = rollOff(sky * mix(SKY_DEEP, SKY_TOP, open) + sun * direct + night);
+            lit = lightOnMist(mix(SKY_DEEP, SKY_TOP, open), direct);
             lit = mix(lit, biomeFog, uBiomeFog);
         }
         if (lastIn || hereIn) {
@@ -565,7 +598,7 @@ void effect() {
             gather(front, colour, transmittance, fragDistance, cloudAt);
             if (firstHit < 0.0) firstHit = fragDistance;
             // Lit as the top of the mist is, and shaded by the mist that stands between it and the sun.
-            vec3 lit = rollOff(sky * SKY_TOP + sun * sunThrough(hit + vec3(0.0, 1.0, 0.0)) + night);
+            vec3 lit = lightOnMist(SKY_TOP, sunThrough(hit + vec3(0.0, 1.0, 0.0)));
             colour += transmittance * lying * mix(lit, biomeFog, uBiomeFog);
             transmittance *= 1.0 - lying;
         }

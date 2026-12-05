@@ -59,6 +59,15 @@ public interface FogModel {
     default int resolvedDistanceBuffer() { return -1; }
 
     /**
+     * For a shader pack that keeps a light card: the index of the colour buffer ({@code colortexN}) it may keep
+     * it in, -1 for anything else. The card holds what the pack's light makes of a white, matt surface in its
+     * finished image, across by the share of its sun's or moon's light and up by the share of its sky's (see
+     * {@code lightCard()} in {@code scene.glsl}). A pack is only taken to keep one when the buffer is there
+     * with the size and format of {@link WorldEffects#LIGHT_CARD_FORMAT}.
+     */
+    default int lightCardBuffer() { return -1; }
+
+    /**
      * True when the model only knows part of the fog, so the fog probe's measurement of the image is still
      * applied on top (an unrecognised shader pack).
      */
