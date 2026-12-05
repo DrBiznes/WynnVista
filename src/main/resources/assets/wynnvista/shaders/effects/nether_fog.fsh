@@ -63,7 +63,7 @@ void effect() {
 
     // The sky lights the fog by day; at night almost all of its colour is the lava's own glow.
     vec3 ambient = skyLight(uAmbient, uLightColor, dir.y);
-    vec3 scattered = vec3(0.48, 0.19, 0.16) * (ambient * 0.5 + sunLight * 0.3);
+    vec3 scattered = vec3(0.48, 0.19, 0.16) * lightOn(ambient, 0.5, 0.3, CARD);
     int octaves = min(uOctaves, MAX_OCTAVES);
     vec3 colour = vec3(0.0);
     float transmittance = 1.0;

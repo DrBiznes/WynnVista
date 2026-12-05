@@ -7,6 +7,10 @@ uniform float uThickness;
 uniform vec3 uPortal;         // xy: the Nether portal's x and z from the layer's centre, z: reach of its glow
 uniform float uDrift;         // phase of the drifting noise, 0..1
 
+// Under a pack with a light card (lightOn() in scene.glsl): how much of the pack's sun or moon light and of
+// its sky light a full share of the fog's scattered light is, and the share of that light's hue it takes on.
+// With 1 and 1 the moon lit the fog pink at night, where its colour is the lava's glow.
+const vec3 CARD = vec3(0.4, 0.5, 0.5);
 const float NOISE_PERIOD = 640.0;       // blocks per noise texture repeat at the base octave
 const float RISE = 10.0;                // blocks over which the underside thickens
 const float UNEVEN = 14.0;              // how far the underside is lifted above the floor in places
