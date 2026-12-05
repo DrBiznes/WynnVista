@@ -35,6 +35,9 @@ const float SPRAY_TOP = 18.0;           // blocks above the sea that spray can r
 const float GUST = 0.46;                // noise above which a gust blows; lower is more streaks
 const float GUST_SIZE = 96.0;           // blocks across one gust
 const vec3 VIOLET = vec3(0.56, 0.30, 0.98);
+// Under a pack with a light card (lightOn() in scene.glsl), as the cloud the streaks rise from has it in
+// sky_islands_void_shape.glsl.
+const vec3 CARD = vec3(0.2, 0.8, 0.5);
 
 /** Three unrelated numbers in 0..1 for a square of ground. */
 vec3 hash(vec2 square) {
@@ -203,8 +206,7 @@ void effect() {
     if (end <= span.x) return;
 
     // Streaks are lit like the cloud they rise from; motes shine by themselves.
-    vec3 daylight = skyLight(uAmbient, uLightColor, 0.0) * 0.9;
-    daylight += sunLight * 0.35;
+    vec3 daylight = lightOn(skyLight(uAmbient, uLightColor, 0.0), 0.9, 0.35, CARD);
 
     // Walk the squares of ground under the ray, nearest first.
     vec2 eye = -uMap.xy;
