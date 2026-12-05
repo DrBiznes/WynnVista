@@ -75,7 +75,7 @@ vec3 puffColour(Puff puff, vec3 dir, vec3 lit) {
     if (uSkyMatch > 0.5) {
         vec3 normal = level ? vec3(0.0, -sign(dir.y), 0.0)
                 : (lo.x >= lo.z ? vec3(-sign(dir.x), 0.0, 0.0) : vec3(0.0, 0.0, -sign(dir.z)));
-        lit += sunlight * (SUN_FACING * max(dot(normal, uLightDir), 0.0) - 1.0);
+        lit = cloudLit(1.0, SUN_FACING * max(dot(normal, uLightDir), 0.0));
     }
     vec3 texel = floor(clamp(puff.at, puff.low + 0.001, puff.low + puff.size - 0.001) * 2.0);
     vec3 albedo = h.z < 0.62 ? CLOUD_WHITE : (h.z < 0.82 ? CLOUD_ROSE : CLOUD_BLUE);
@@ -89,7 +89,7 @@ vec3 puffColour(Puff puff, vec3 dir, vec3 lit) {
     }
     if (hash3(texel + h * 40.0).x < 0.75) albedo *= 0.955;
     // At night the cloud keeps a little light of its own, so its faces can still be told apart.
-    return albedo * face * (lit + NIGHT_LIGHT * uGlow) + VIOLET * (under ? 0.05 : 0.0) * uGlow;
+    return albedo * face * (lit + nightLight()) + VIOLET * (under ? 0.05 : 0.0) * uGlow;
 }
 
 /**

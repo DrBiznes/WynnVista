@@ -76,9 +76,9 @@ vec3 puffColour(vec3 q, float shade, vec3 dir, vec3 lit) {
     albedo = mix(albedo, CLOUD_BLUSH, 0.65 * foot);
     float towards = max(dot(dir, uLightDir), 0.0);
     float lining = 1.0 + 0.5 * towards * towards * towards * towards;
-    vec3 light = (lit - sunlight) * mix(0.5, 1.0, smoothstep(0.1, 0.8, v)) + sunlight * (0.2 + 1.3 * shade) * lining;
+    vec3 light = cloudLit(mix(0.5, 1.0, smoothstep(0.1, 0.8, v)), (0.2 + 1.3 * shade) * lining);
     // At night the cloud keeps a little light of its own, so its shape can still be told.
-    return albedo * (light + NIGHT_LIGHT * uGlow) + VIOLET * 0.05 * foot * uGlow;
+    return albedo * (light + nightLight()) + VIOLET * 0.05 * foot * uGlow;
 }
 
 /**

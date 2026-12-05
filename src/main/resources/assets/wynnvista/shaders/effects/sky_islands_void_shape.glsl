@@ -56,7 +56,13 @@ const vec3 CLOUD_BLUE = vec3(0.89, 0.94, 1.0);
 const vec3 CLOUD_BLUSH = vec3(0.96, 0.80, 0.90);
 const vec3 NIGHT_LIGHT = vec3(0.11, 0.10, 0.17);    // light of its own the cloud keeps at night, times uGlow
 
-vec3 sunlight = vec3(0.0);      // the sun's or moon's share of the light the cloud is lit by
+vec3 skylight = vec3(0.0);      // the sky light the cloud is lit by, set by cloudLight()
+// Under a pack with a light card (lightOn() in scene.glsl): how much of the pack's sun or moon light and of
+// its sky light a full share of the cloud's is, and the share of that light's hue the cloud takes on. The void
+// is dark: with 1 and 1 its cloud and haze were as bright as snow in the sun, and brighter at night than before.
+// Most of it is the sky's light: the pack's moon on white is a neutral grey, which is tan against its blue night.
+const vec3 CARD = vec3(0.2, 0.8, 0.5);
+const float CARD_NIGHT = 0.5;   // share of NIGHT_LIGHT kept under a light card, where the pack's moon lights the cloud too
 vec3 horizon = vec3(0.0);       // the colour of the sky at the horizon
 
 vec3 hash3(vec3 p) {
@@ -115,6 +121,19 @@ vec3 nebulaHue(float t) {
     return mix(HUES[i], HUES[i + 1], x - float(i));
 }
 
+/** The light of its own the cloud keeps at night; less under a light card, which has the pack's moon in it. */
+vec3 nightLight() {
+    return NIGHT_LIGHT * uGlow * (cardLit ? CARD_NIGHT : 1.0);
+}
+
+/**
+ * The light on cloud that gets `sky` of its even share of the sky's light and `sun` of its even share of the
+ * sun's or moon's; cloudLight() first.
+ */
+vec3 cloudLit(float sky, float sun) {
+    return lightOn(skylight, 0.9 * sky, 0.35 * sun, CARD);
+}
+
 /**
  * The light the cloud is lit by: the sky and the sun or moon by day, little at night. Also the colour of the
  * haze at and above its level, and the dim violet it has below.
@@ -122,8 +141,8 @@ vec3 nebulaHue(float t) {
 vec3 cloudLight(out vec3 pale, out vec3 dusk) {
     // The cloud lies below the camera: it is lit by the sky at the horizon.
     vec3 ambient = skyLight(uAmbient, uLightColor, 0.0);
-    sunlight = sunLight * 0.35;
-    vec3 lit = ambient * 0.9 + sunlight;
+    skylight = ambient;
+    vec3 lit = cloudLit(1.0, 1.0);
     pale = vec3(0.92, 0.91, 0.96) * lit + VIOLET * (0.01 + 0.035 * uGlow);
     dusk = pale * vec3(0.42, 0.36, 0.70) + VIOLET * (0.03 + 0.07 * uGlow);
     vec3 sky = uSkyMatch > 0.5 ? skyAt(0.0, false).rgb : vec3(-1.0);
