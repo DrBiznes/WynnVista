@@ -316,6 +316,18 @@ MIST_POOL_PLANT = (2, 7, 2)  # a column is a plant on the ground, not ground, wh
 MIST_POOL_EVEN = 2          # blocks the ground under a pool is averaged over, twice, among low columns
 MIST_POOL_LINE = (1.0, 0.3)  # how much of a pool there is at spilt mist that came over the north line and the west:
                             # Timasca is built up to the wall, and the pools are Hyloch's
+# Places where the woods end without a wall and the mist itself feeds a pool, placed by hand: a box, x and z
+# from and to, how much of a pool there is where the mist stands on the ground, the blocks over level ground
+# it spreads, and the share of it lost with every block the ground rises. Inside the box a pool may lie inside
+# the lines too. East of the castle at the east end of Hyloch's wall the woods run on north into a hollow, with
+# no wall: the mist sinks into the ground at the hollow's rim and is cut at the line beside the castle, and
+# ended at once on the lawn north of the castle, at y 69 to 71, 3 to 10 blocks over the hollow's floor (the
+# maintainer on the live server, 2026-12-04). The mist at that rim stands higher than the lawn, so the pool
+# loses little on its way up to it.
+MIST_POOL_SEEPS = ((-1160, -1036, -1040, -950, 1.0, 50, 0.06),)
+MIST_POOL_SEEP_OVER = 0.5   # blocks the mist's top stands over the ground where it feeds such a pool
+MIST_POOL_SEEP_UNDER = (1, 7)  # blocks of mist over the ground between which a pool inside the lines goes out
+                            # under all of the mist: it could not be seen there
 
 
 def smooth_step(values: np.ndarray) -> np.ndarray:
@@ -680,6 +692,17 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
     # Each pool keeps the pace of the spill it came from.
     pace = np.where(falls[spill_of], 1 / MIST_POOL_FALL, 1 / MIST_POOL_REACH).astype(np.float32)
     pool = np.where(feeds, np.array(MIST_POOL_LINE, np.float32)[line_of[spill_of]], 0).astype(np.float32)
+    # Where the woods end without a wall, in the boxes placed by hand, the mist feeds a pool wherever it stands
+    # on the ground, and the pool may lie inside the lines.
+    climb = np.full((size_z, size_x), MIST_POOL_CLIMB, np.float32)
+    seeps = np.zeros((size_z, size_x), bool)
+    for x0, z0, x1, z1, much, reach, rise in MIST_POOL_SEEPS:
+        box = ((zs >= z0) & (zs <= z1))[:, None] & ((xs >= x0) & (xs <= x1))[None]
+        seeps |= box
+        pace = np.where(box, 1 / reach, pace).astype(np.float32)
+        climb = np.where(box, rise, climb).astype(np.float32)
+        pool = np.where(box & (inside > 0) & (area > MIST_POOL_SOURCE) & (top > floor + MIST_POOL_SEEP_OVER) & low,
+                        np.maximum(pool, much), pool).astype(np.float32)
     for _ in range(4 * MIST_POOL_FALL):
         padded, floors = np.pad(pool, 1, mode="edge"), np.pad(floor, 1, mode="edge")
         best = pool
@@ -688,12 +711,15 @@ def cmd_reduce_mistwoods(mask: Mask, args) -> None:
                 if dz or dx:
                     window = (slice(1 + dz, 1 + dz + size_z), slice(1 + dx, 1 + dx + size_x))
                     best = np.maximum(best, padded[window] - pace * (1.414 if dz and dx else 1)
-                                      - MIST_POOL_CLIMB * (floor - floors[window]).clip(0))
-        best = np.where(inside > 0, 0, best)
+                                      - climb * (floor - floors[window]).clip(0))
+        best = np.where((inside > 0) & ~seeps, 0, best)
         if np.array_equal(best, pool):
             break
         pool = best
-    pool = box_blur(np.clip(pool, 0, 1) * low, 1) * (inside <= 0) * (floor >= MIST_POOL_FLOOR) * low
+    pool = box_blur(np.clip(pool, 0, 1) * low, 1) * ((inside <= 0) | seeps) * (floor >= MIST_POOL_FLOOR) * low
+    # Not under the mist it came from, where that hides the ground.
+    under = area * smooth_step((top - floor - MIST_POOL_SEEP_UNDER[0]) / (MIST_POOL_SEEP_UNDER[1] - MIST_POOL_SEEP_UNDER[0]))
+    pool = np.where(seeps & (inside > 0), (pool * (1 - under)).astype(pool.dtype), pool)
 
     # Two tiles, one over the other: the mist, and under it the pools.
     out = np.zeros((2 * size_z, size_x, 4), np.uint8)

@@ -290,6 +290,12 @@ class MistwoodsMistTest {
             for (int x = -1720; x <= -1640; x += 10) assertEquals(0, pool(map, x, z), x + " " + z);
         }
         assertEquals(0, pool(map, -1700, -545));
+        // East of the castle at the east end of Hyloch's wall the woods end without a wall, and the mist
+        // itself feeds a pool: on the lawn north of the castle, less further from the mist, none under it.
+        assertTrue(pool(map, -1105, -1005) > 100, "on the lawn " + pool(map, -1105, -1005));
+        assertTrue(pool(map, -1115, -1022) > 0 && pool(map, -1115, -1022) < pool(map, -1105, -1005));
+        assertEquals(0, pool(map, -1140, -1030));
+        assertEquals(0, pool(map, -1080, -960));
         // None inside the woods, none far from where mist comes over.
         assertEquals(0, pool(map, -1305, -686));
         assertEquals(0, pool(map, -1605, -560));
