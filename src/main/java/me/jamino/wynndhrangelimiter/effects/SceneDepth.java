@@ -11,12 +11,18 @@ import org.slf4j.LoggerFactory;
 import java.nio.ByteBuffer;
 
 /**
- * The vanilla depth the world effects read. That is the game's own depth buffer, except in a frame where the
- * game clears it before the effects run: the last pass of the world, {@code late_debug}, clears the depth so
- * that gizmos marked "always on top" are drawn over everything, and any mod may submit such a gizmo, as is
- * seen for the outline of a targeted resource node. With the depth cleared the effects would find no terrain
- * in front of them and be drawn over the whole view, so the depth is copied just before that clear and the
- * copy is read for the rest of the frame.
+ * The vanilla depth the world effects read, and what is needed to see them through glass.
+ *
+ * <p>The depth is the game's own depth buffer, except in a frame where the game clears it before the effects
+ * run: the last pass of the world, {@code late_debug}, clears the depth so that gizmos marked "always on top"
+ * are drawn over everything, and any mod may submit such a gizmo, as is seen for the outline of a targeted
+ * resource node. With the depth cleared the effects would find no terrain in front of them and be drawn over
+ * the whole view, so the depth is copied just before that clear and the copy is read for the rest of the frame.
+ *
+ * <p>Translucent blocks write depth like any other, so an effect seen through a window stopped at the glass
+ * and was not drawn. The depth is therefore also copied just before and just after the game draws its
+ * translucent blocks; where the two differ and nothing was drawn nearer since, the pixel is a translucent
+ * block, and the effects are marched on to what is behind it (see {@code see_through.fsh}).
  *
  * <p>The state touched here is read back from the driver and put back exactly, leaving the game's cache of it
  * valid.
@@ -24,32 +30,41 @@ import java.nio.ByteBuffer;
 public final class SceneDepth {
     private static final Logger LOGGER = LoggerFactory.getLogger("wynnvista-effects");
 
-    private static int width;
-    private static int height;
-    private static int format;
+    private static final Copy CLEARED = new Copy();
+    private static final Copy BEFORE_TRANSLUCENT = new Copy();
+    private static final Copy AFTER_TRANSLUCENT = new Copy();
     private static int readFramebuffer;
-    private static int copyFramebuffer;
-    private static int copy;
-    private static boolean kept;
     private static boolean failed;
+    private static boolean translucentFailed;
 
     private SceneDepth() {}
 
     /** Called before the world is rendered. */
     static void beginFrame() {
-        kept = false;
+        CLEARED.kept = false;
+        BEFORE_TRANSLUCENT.kept = false;
+        AFTER_TRANSLUCENT.kept = false;
     }
 
     /** The texture holding this frame's vanilla depth, given the game's own depth texture. */
     static int texture(int gameDepth) {
-        return kept ? copy : gameDepth;
+        return CLEARED.kept ? CLEARED.texture : gameDepth;
+    }
+
+    /**
+     * The depth from just before and just after the game drew its translucent blocks this frame, or null when
+     * either was not kept: no effect was in view last frame, or the game drew them elsewhere.
+     */
+    static int[] translucentPair() {
+        return BEFORE_TRANSLUCENT.kept && AFTER_TRANSLUCENT.kept
+                ? new int[] {BEFORE_TRANSLUCENT.texture, AFTER_TRANSLUCENT.texture} : null;
     }
 
     /** Called just before the game clears {@code gameDepth}, its depth texture, while the world image is not yet complete. */
     public static void keep(int gameDepth) {
         if (failed || !WorldEffects.active() || gameDepth <= 0) return;
         try {
-            kept = copyFrom(gameDepth);
+            CLEARED.kept = copy(gameDepth, CLEARED);
         } catch (RuntimeException e) {
             failed = true;
             LOGGER.error("The world's depth could not be kept; world effects will be drawn over the view while "
@@ -57,7 +72,40 @@ public final class SceneDepth {
         }
     }
 
-    private static boolean copyFrom(int gameDepth) {
+    /** Called just before the game draws its translucent blocks into {@code gameDepth}. */
+    public static void keepBeforeTranslucent(int gameDepth) {
+        keepTranslucent(gameDepth, BEFORE_TRANSLUCENT);
+    }
+
+    /** Called just after the game has drawn its translucent blocks into {@code gameDepth}. */
+    public static void keepAfterTranslucent(int gameDepth) {
+        keepTranslucent(gameDepth, AFTER_TRANSLUCENT);
+    }
+
+    private static void keepTranslucent(int gameDepth, Copy target) {
+        if (translucentFailed || !WorldEffects.active() || gameDepth <= 0) return;
+        try {
+            target.kept = copy(gameDepth, target);
+        } catch (RuntimeException e) {
+            translucentFailed = true;
+            BEFORE_TRANSLUCENT.kept = false;
+            AFTER_TRANSLUCENT.kept = false;
+            LOGGER.error("The world's depth around translucent blocks could not be kept; world effects will "
+                    + "not be seen through glass", e);
+        }
+    }
+
+    /** A depth texture in the game's own format, kept from frame to frame. */
+    private static final class Copy {
+        int framebuffer;
+        int texture;
+        int width;
+        int height;
+        int format;
+        boolean kept;
+    }
+
+    private static boolean copy(int gameDepth, Copy target) {
         int draw = GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
         int read = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
         int boundTexture = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
@@ -70,31 +118,31 @@ public final class SceneDepth {
             int gameHeight = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_HEIGHT);
             int gameFormat = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT);
             if (gameWidth <= 0 || gameHeight <= 0 || pixelFormat(gameFormat) == 0) return false;
-            if (copyFramebuffer == 0) {
-                readFramebuffer = GL30C.glGenFramebuffers();
-                copyFramebuffer = GL30C.glGenFramebuffers();
-                copy = GL11C.glGenTextures();
+            if (readFramebuffer == 0) readFramebuffer = GL30C.glGenFramebuffers();
+            if (target.framebuffer == 0) {
+                target.framebuffer = GL30C.glGenFramebuffers();
+                target.texture = GL11C.glGenTextures();
             }
-            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, copyFramebuffer);
-            if (gameWidth != width || gameHeight != height || gameFormat != format) {
+            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, target.framebuffer);
+            if (gameWidth != target.width || gameHeight != target.height || gameFormat != target.format) {
                 // The game's own format, so that a depth blit between the two is allowed.
-                width = 0;
+                target.width = 0;
                 GL21C.glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, copy);
+                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, target.texture);
                 GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
                 GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
                 GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
                 GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, gameFormat, gameWidth, gameHeight, 0,
                         pixelFormat(gameFormat), pixelType(gameFormat), (ByteBuffer) null);
                 GL30C.glFramebufferTexture2D(GL30C.GL_DRAW_FRAMEBUFFER, GL30C.GL_DEPTH_ATTACHMENT,
-                        GL11C.GL_TEXTURE_2D, copy, 0);
+                        GL11C.GL_TEXTURE_2D, target.texture, 0);
                 GL11C.glDrawBuffer(GL11C.GL_NONE);
                 if (GL30C.glCheckFramebufferStatus(GL30C.GL_DRAW_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
                     throw new IllegalStateException("Scene depth copy buffer is incomplete");
                 }
-                width = gameWidth;
-                height = gameHeight;
-                format = gameFormat;
+                target.width = gameWidth;
+                target.height = gameHeight;
+                target.format = gameFormat;
             }
             // Attached anew every time: the game recreates its depth texture when the view is resized.
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readFramebuffer);
@@ -106,8 +154,8 @@ public final class SceneDepth {
             }
             GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
             GL11C.glDepthMask(true);
-            GL30C.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL11C.GL_DEPTH_BUFFER_BIT,
-                    GL11C.GL_NEAREST);
+            GL30C.glBlitFramebuffer(0, 0, target.width, target.height, 0, 0, target.width, target.height,
+                    GL11C.GL_DEPTH_BUFFER_BIT, GL11C.GL_NEAREST);
             return true;
         } finally {
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, read);
