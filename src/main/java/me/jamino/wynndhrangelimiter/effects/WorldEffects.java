@@ -481,7 +481,7 @@ public final class WorldEffects {
             program.set("uLightCardOn", 1f);
         }
         if (half) {
-            drawHalfResolution(scene, width, height, x0, y0, x1, y1);
+            drawHalfResolution(program, scene, width, height, x0, y0, x1, y1);
         } else {
             GL11C.glScissor(x0, y0, x1 - x0, y1 - y0);
             GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
@@ -534,6 +534,7 @@ public final class WorldEffects {
         program.set("uEdges", 0f);
         program.set("uLightCard", LIGHT_CARD_UNIT);
         program.set("uLightCardOn", 0f);
+        program.set("uFixup", 0f);
     }
 
     /**
@@ -746,7 +747,8 @@ public final class WorldEffects {
      * Marches the bound effect into a half-size buffer, then composites it over the world image with
      * {@code upsample.fsh}. Called with the effect's program bound and its uniforms set for the half-size target.
      */
-    private static void drawHalfResolution(Scene scene, int width, int height, int x0, int y0, int x1, int y1) {
+    private static void drawHalfResolution(EffectProgram program, Scene scene, int width, int height, int x0, int y0,
+                                           int x1, int y1) {
         int lowWidth = (width + 1) / 2;
         int lowHeight = (height + 1) / 2;
         if (lowFramebuffer == 0 || lowWidth != lowSizeX || lowHeight != lowSizeY) createLowResolution(lowWidth, lowHeight);
@@ -754,10 +756,11 @@ public final class WorldEffects {
 
         GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, lowFramebuffer);
         GL11C.glViewport(0, 0, lowWidth, lowHeight);
-        // One texel wider than the effect, so the upsample always finds marched neighbours.
-        int lx0 = Math.max(0, x0 / 2 - 1);
-        int ly0 = Math.max(0, y0 / 2 - 1);
-        GL11C.glScissor(lx0, ly0, Math.min(lowWidth, (x1 + 1) / 2 + 1) - lx0, Math.min(lowHeight, (y1 + 1) / 2 + 1) - ly0);
+        // Two texels wider than the effect, so the upsample always finds marched neighbours: it looks one
+        // texel past the four around a pixel.
+        int lx0 = Math.max(0, x0 / 2 - 2);
+        int ly0 = Math.max(0, y0 / 2 - 2);
+        GL11C.glScissor(lx0, ly0, Math.min(lowWidth, (x1 + 1) / 2 + 2) - lx0, Math.min(lowHeight, (y1 + 1) / 2 + 2) - ly0);
         GL11C.glDisable(GL11C.GL_BLEND);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
 
@@ -773,6 +776,18 @@ public final class WorldEffects {
         upsample.set("uLowColor", 3);
         upsample.set("uLowDistance", 4);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+
+        // The pixels that none of the marches around them serve, a thin bar or a gap between bars, are left
+        // out by the upsample and marched here, each by itself at full size.
+        program.use();
+        bind(3, GL11C.GL_TEXTURE_2D, lowDistance);
+        if (scene.lightCard() != 0) bind(LIGHT_CARD_UNIT, GL11C.GL_TEXTURE_2D, scene.lightCard());
+        program.set("uLowDistance", 3);
+        program.set("uViewSize", (float) width, (float) height);
+        program.set("uEdges", scene.edges() ? 1f : 0f);
+        program.set("uFixup", 1f);
+        GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        program.set("uFixup", 0f);
     }
 
     /**

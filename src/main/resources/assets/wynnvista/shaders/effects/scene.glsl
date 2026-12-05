@@ -31,6 +31,8 @@ uniform vec3 uMirrorCamera;   // the camera's place in the ripple pattern, which
 uniform vec3 uWater;          // how much the pack's water reflects: x: seen from straight above, y: exponent of the rise towards a grazing view, z: strength
 uniform sampler2D uSceneResolved;  // a shader pack's distance to the scene, resolved over frames as its image is (see sceneEdge)
 uniform float uEdges;         // 1 while that is bound and this pass steadies the effect along terrain edges with it
+uniform sampler2D uLowDistance;    // the distance each march of the half-resolution path went to (see halfCovers)
+uniform float uFixup;         // 1 while an effect is marched at full size on the pixels its half-resolution marches do not cover
 uniform sampler2D uLightCard;      // a shader pack's light card: what its light makes of a white, matt surface in its finished image (see lightCard)
 uniform float uLightCardOn;   // 1 while that is bound
 uniform int uSteps;           // ray-march samples, already reduced for small or distant effects
@@ -174,6 +176,38 @@ bool sceneEdge(vec2 uv, vec2 ndc, out float near, out float far, out float nearS
     // rim around terrain in front of a dark effect; the square leaves a little over half of it at most.
     nearShare = share * share;
     return true;
+}
+
+/** Whether one of the sixteen half-resolution marches around `uv` went to terrain about `here` blocks away. */
+bool lowMatches(vec2 uv, float here) {
+    ivec2 size = textureSize(uLowDistance, 0);
+    ivec2 base = ivec2(floor(uv * vec2(size) - 0.5));
+    float same = 0.08 * here + 1.0;
+    for (int i = 0; i < 16; i++) {
+        ivec2 texel = base + ivec2(i & 3, i >> 2) - 1;
+        if (texel.x < 0 || texel.y < 0 || texel.x >= size.x || texel.y >= size.y) continue;
+        if (abs(min(texelFetch(uLowDistance, texel, 0).r, 1.0e5) - here) <= same) return true;
+    }
+    return false;
+}
+
+/**
+ * Whether the half-resolution marches around this pixel hold what it needs: one that went as far as its
+ * terrain, or along an edge a shader pack resolves over frames, one for each of the two surfaces on it. A bar
+ * of a fence, a vine or a twig a pixel or two wide is often met by none of them, since they are two pixels
+ * apart: such a pixel is left out when the marches are put on the image (upsample.fsh) and marched by itself
+ * at full size afterwards (effect_main.glsl, uFixup). Given a neighbour's march instead, it had the mist of
+ * the gap beside it in one frame and none in the next under a pack that shifts the scene every frame.
+ */
+bool halfCovers(vec2 uv, vec2 ndc) {
+    float near;
+    float far;
+    float nearShare;
+    if (uEdges < 0.5) return lowMatches(uv, min(depthDistance(uv, ndc), 1.0e5));
+    if (sceneEdge(uv, ndc, near, far, nearShare)) {
+        return lowMatches(uv, min(far, 1.0e5)) && lowMatches(uv, min(near, 1.0e5));
+    }
+    return lowMatches(uv, min(near, 1.0e5));
 }
 
 /**

@@ -5,6 +5,10 @@
 // of terrain is marched once for each and the two are mixed by their shares, and any other pixel is marched to
 // the distance the pack has resolved for it. Without such a pack every pixel is marched once, as the depth
 // buffers have it.
+//
+// An effect drawn at half resolution is drawn with this a second time, at full size, on the pixels that none
+// of the half-resolution marches around them serve (halfCovers() in scene.glsl): thin bars and the gaps
+// between them.
 
 void main() {
     vec2 uv = gl_FragCoord.xy / uViewSize;
@@ -12,6 +16,8 @@ void main() {
     float far;
     float nearShare;
     bool edge = false;
+    // The second pass of the half-resolution path: only the pixels its marches do not cover.
+    if (uFixup > 0.5 && halfCovers(uv, uv * 2.0 - 1.0)) discard;
     if (uEdges > 0.5) {
         edge = sceneEdge(uv, uv * 2.0 - 1.0, near, far, nearShare);
         sceneOverride = near;
