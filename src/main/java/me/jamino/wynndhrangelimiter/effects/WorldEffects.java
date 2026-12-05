@@ -98,6 +98,13 @@ public final class WorldEffects {
     private static EffectProgram fogProgram;
     private static EffectProgram fogSamplesProgram;
     private static boolean fogBroken;
+    /** The vanilla depth with translucent blocks taken out of it (see_through.fsh), for effects behind glass. */
+    private static EffectProgram seeThroughProgram;
+    private static boolean seeThroughBroken;
+    private static int seeThroughFramebuffer;
+    private static int seeThroughTexture;
+    private static int seeThroughWidth;
+    private static int seeThroughHeight;
     /** The probe's samples of the world image ({@code fog_probe_layout.glsl}), shared by every effect's probe. */
     private static int probeSamplesFramebuffer;
     private static int probeSamplesTexture;
@@ -300,6 +307,7 @@ public final class WorldEffects {
                 : resolvedDistance(known.resolvedDistanceBuffer(), width, height);
         logState(visible.size() + " drawn with " + (lod == null ? "vanilla depth only" : "vanilla + LOD depth")
                 + (resolvedDistance != 0 ? ", edges steadied by the pack" : "")
+                + (SceneDepth.translucentPair() != null ? ", seen through glass" : "")
                 + (clouds != null ? ", under a cloud layer" : packTextures != null ? ", under the pack's clouds" : "")
                 + ", fog: " + (fog == null ? "measured" : fog.name())
                 + (!mirrored ? "" : ", mirrored in " + (opaqueDepth > 0 && lodWater ? "vanilla and LOD"
@@ -321,6 +329,8 @@ public final class WorldEffects {
             GL11C.glDisable(GL11C.GL_STENCIL_TEST);
             GL11C.glDepthMask(false);
             GL11C.glColorMask(true, true, true, true);
+            // From here on the depth the effects stop at is the one with glass taken out of it, where known.
+            depth = seeThrough(depth, scene.inverse());
             GL11C.glEnable(GL11C.GL_BLEND);
             GL20C.glBlendEquationSeparate(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
             bind(0, GL11C.GL_TEXTURE_2D, depth);
@@ -532,6 +542,67 @@ public final class WorldEffects {
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, bound);
         GL13C.glActiveTexture(active);
         return held ? texture : 0;
+    }
+
+    /**
+     * The vanilla depth with the game's translucent blocks taken out of it ({@code see_through.fsh}), so that
+     * effects behind glass are drawn; {@code depth} itself when the depth around the translucent blocks was not
+     * kept this frame or the shader is unusable. Units 0, 3 and 4, the bound framebuffer, the viewport,
+     * scissor and blending are set up again by the caller afterwards.
+     */
+    private static int seeThrough(int depth, Matrix4f inverse) {
+        int[] pair = SceneDepth.translucentPair();
+        if (pair == null || seeThroughBroken) return depth;
+        if (seeThroughProgram == null) {
+            try {
+                seeThroughProgram = EffectProgram.link("see_through.fsh");
+            } catch (RuntimeException e) {
+                seeThroughBroken = true;
+                LOGGER.error("World effects will not be seen through glass: its shader is unusable", e);
+                return depth;
+            }
+        }
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE3);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, depth);
+        int width = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_WIDTH);
+        int height = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_HEIGHT);
+        if (width <= 0 || height <= 0) return depth;
+        if (seeThroughFramebuffer == 0 || width != seeThroughWidth || height != seeThroughHeight) {
+            if (seeThroughFramebuffer == 0) {
+                seeThroughFramebuffer = GL30C.glGenFramebuffers();
+                seeThroughTexture = GL11C.glGenTextures();
+            }
+            seeThroughWidth = 0;
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, seeThroughTexture);
+            GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
+            resetUnpack();
+            // Full floats: a 24-bit depth is kept exactly, and the far plane's 1.0 stays 1.0.
+            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_R32F, width, height, 0, GL11C.GL_RED,
+                    GL11C.GL_FLOAT, (ByteBuffer) null);
+            GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, seeThroughFramebuffer);
+            GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
+                    seeThroughTexture, 0);
+            if (GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
+                throw new IllegalStateException("See-through depth buffer is incomplete");
+            }
+            seeThroughWidth = width;
+            seeThroughHeight = height;
+        }
+        GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, seeThroughFramebuffer);
+        GL11C.glViewport(0, 0, width, height);
+        GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+        GL11C.glDisable(GL11C.GL_BLEND);
+        bind(0, GL11C.GL_TEXTURE_2D, depth);
+        bind(3, GL11C.GL_TEXTURE_2D, pair[0]);
+        bind(4, GL11C.GL_TEXTURE_2D, pair[1]);
+        seeThroughProgram.use();
+        seeThroughProgram.set("uFinal", 0);
+        seeThroughProgram.set("uBefore", 3);
+        seeThroughProgram.set("uAfter", 4);
+        seeThroughProgram.set("uSceneInverse", inverse);
+        GL30C.glBindVertexArray(vertexArray);
+        GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        return seeThroughTexture;
     }
 
     /**

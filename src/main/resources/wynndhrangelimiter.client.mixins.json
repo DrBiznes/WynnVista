@@ -9,6 +9,7 @@
     "InvokerCreateWorldScreen",
     "MixinGameRendererEffects",
     "MixinWorldRendererGizmoDepth",
+    "MixinWorldRendererTranslucentDepth",
     "MixinDhRenderBufferHandler",
     "MixinDhBlazeShaderLoader",
     "MixinDhBlazeTerrainRenderer",

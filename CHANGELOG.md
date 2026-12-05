@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0 (unreleased)
+
+**Fixed**
+- World effects such as the Mount Wynn smoke plume and the Roots of Corruption lava fog disappeared when seen through stained glass, ice or other see-through blocks, and through any glass under a shader pack. They now show through them, with or without shaders. Water still hides them, and the glass doesn't tint them yet.
+
 ## 2.2.5
 
 **Fixed**
