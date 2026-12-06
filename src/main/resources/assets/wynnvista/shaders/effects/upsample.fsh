@@ -16,6 +16,7 @@
 #include "scene.glsl"
 
 uniform sampler2D uLowColor;
+uniform float uMarkCovered;     // 1 while the stencil takes down the pixels this pass covers: one with nothing to draw is then written, as nothing, and not discarded
 
 out vec4 fragColor;
 
@@ -86,5 +87,8 @@ void main() {
     } else {
         fragColor = marched(uv, min(near, 1.0e5));
     }
-    if (fragColor.a < 0.002) discard;
+    if (fragColor.a < 0.002) {
+        if (uMarkCovered < 0.5) discard;
+        fragColor = vec4(0.0);
+    }
 }

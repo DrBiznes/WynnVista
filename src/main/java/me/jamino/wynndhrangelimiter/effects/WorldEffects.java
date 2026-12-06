@@ -18,6 +18,7 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL14C;
+import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL30C;
@@ -87,6 +88,14 @@ public final class WorldEffects {
     private static int lowDistance;
     private static int lowSizeX;
     private static int lowSizeY;
+    /** The stencil of the effects' framebuffer, in which the upsample takes down the pixels it covers. */
+    private static int coverStencil;
+    private static int coverWidth;
+    private static int coverHeight;
+    private static boolean coverBroken;
+    /** For the profile: the pixels the last second pass of a half-resolution effect marched. */
+    private static int secondPassPixels = -1;
+    private static int secondPassQuery;
     /**
      * Internal format of the buffer in which a shader pack keeps the distance to its scene resolved over
      * frames ({@link FogModel#resolvedDistanceBuffer}): one 16-bit channel.
@@ -219,6 +228,13 @@ public final class WorldEffects {
                         .getAttributeValue(EnvironmentAttributes.FOG_START_DISTANCE_VISUAL, cameraPos),
                 client.world.getEnvironmentAttributes()
                         .getAttributeValue(EnvironmentAttributes.FOG_END_DISTANCE_VISUAL, cameraPos));
+        // An effect that has faded itself out is not drawn at all: no probe, no cloud layer, no march.
+        visible.removeIf(entry -> !entry.effect().shown(frame));
+        if (visible.isEmpty()) {
+            active = false;
+            logState("none visible");
+            return;
+        }
         float cloudHeight = client.world.getEnvironmentAttributes()
                 .getAttributeValue(EnvironmentAttributes.CLOUD_HEIGHT_VISUAL, cameraPos) - (float) cameraPos.y;
         try {
@@ -354,6 +370,9 @@ public final class WorldEffects {
             if (fog != null) uploadFogTable(fog, env, scene.fogRange());
             GL30C.glBindVertexArray(vertexArray);
             EffectProfile.begin();
+            if (EffectProfile.ENABLED) {
+                EffectProfile.note(String.format("camera %.1f %.1f %.1f", frame.cameraX(), frame.cameraY(), frame.cameraZ()));
+            }
             if (packTextures != null) {
                 readPackClouds(packClouds, packTextures, width, height, visible);
                 EffectProfile.mark("pack clouds");
@@ -482,7 +501,9 @@ public final class WorldEffects {
             program.set("uLightCardOn", 1f);
         }
         if (half) {
-            drawHalfResolution(program, scene, effect.edgeSharePower(), width, height, x0, y0, x1, y1);
+            // The shader from before the performance work is timed with the path it had.
+            drawHalfResolution(program, scene, effect.edgeSharePower(), width, height, x0, y0, x1, y1,
+                    mirror ? null : effect.id(), !effect.shader().endsWith("_base.fsh"));
         } else {
             GL11C.glScissor(x0, y0, x1 - x0, y1 - y0);
             GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
@@ -490,7 +511,8 @@ public final class WorldEffects {
         float[] probed = scene.probes() ? PROFILED_PROBES.get(effect.id()) : null;
         if (EffectProfile.ENABLED && !mirror) {
             EffectProfile.detail(effect.id(), (x1 - x0) + "x" + (y1 - y0) + " px of " + width + "x" + height
-                    + (half ? " at half resolution, " : ", ") + steps + " steps, " + octaves + " octaves"
+                    + (half ? " at half resolution, second pass on " + secondPassPixels + " px, " : ", ") + steps + " steps, " + octaves + " octaves, "
+                    + effect.shader()
                     + (probed == null ? ", no probe read" : String.format(
                     ", probe rgb %.2f %.2f %.2f visibility %.2f, sky from the horizon up",
                     probed[0], probed[1], probed[2], probed[3]) + profiledSky(probed))
@@ -747,9 +769,11 @@ public final class WorldEffects {
     /**
      * Marches the bound effect into a half-size buffer, then composites it over the world image with
      * {@code upsample.fsh}. Called with the effect's program bound and its uniforms set for the half-size target.
+     * With {@code profiled}, the effect's id, the profile gets the march and the upsample as parts of their own,
+     * and what the caller marks under the id alone is the second pass.
      */
     private static void drawHalfResolution(EffectProgram program, Scene scene, float edgePower, int width, int height,
-                                           int x0, int y0, int x1, int y1) {
+                                           int x0, int y0, int x1, int y1, String profiled, boolean stencil) {
         int lowWidth = (width + 1) / 2;
         int lowHeight = (height + 1) / 2;
         if (lowFramebuffer == 0 || lowWidth != lowSizeX || lowHeight != lowSizeY) createLowResolution(lowWidth, lowHeight);
@@ -764,11 +788,25 @@ public final class WorldEffects {
         GL11C.glScissor(lx0, ly0, Math.min(lowWidth, (x1 + 1) / 2 + 2) - lx0, Math.min(lowHeight, (y1 + 1) / 2 + 2) - ly0);
         GL11C.glDisable(GL11C.GL_BLEND);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        if (profiled != null) EffectProfile.mark(profiled + " half-size march");
 
         GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
         GL11C.glViewport(0, 0, width, height);
         GL11C.glScissor(x0, y0, x1 - x0, y1 - y0);
         GL11C.glEnable(GL11C.GL_BLEND);
+        // The upsample takes down in the stencil every pixel it covers, and the second pass is then drawn on
+        // the others alone. Left to find them by itself, with a test and a discard at the head of the effect's
+        // shader, it cost a third as much again as the march, however few they were.
+        boolean marked = stencil && coverStencil(width, height);
+        int[] kept = marked ? stencilState() : null;
+        if (marked) {
+            GL11C.glEnable(GL11C.GL_STENCIL_TEST);
+            GL11C.glStencilMask(0xFF);
+            GL11C.glClearStencil(0);
+            GL11C.glClear(GL11C.GL_STENCIL_BUFFER_BIT);
+            GL11C.glStencilFunc(GL11C.GL_ALWAYS, 1, 0xFF);
+            GL11C.glStencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_REPLACE);
+        }
         bind(3, GL11C.GL_TEXTURE_2D, lowColor);
         bind(4, GL11C.GL_TEXTURE_2D, lowDistance);
         upsample.use();
@@ -777,7 +815,13 @@ public final class WorldEffects {
         upsample.set("uEdgePower", edgePower);
         upsample.set("uLowColor", 3);
         upsample.set("uLowDistance", 4);
+        upsample.set("uMarkCovered", marked ? 1f : 0f);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        if (marked) {
+            GL11C.glStencilFunc(GL11C.GL_NOTEQUAL, 1, 0xFF);
+            GL11C.glStencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_KEEP);
+        }
+        if (profiled != null) EffectProfile.mark(profiled + " upsample");
 
         // The pixels that none of the marches around them serve, a thin bar or a gap between bars, are left
         // out by the upsample and marched here, each by itself at full size.
@@ -787,9 +831,72 @@ public final class WorldEffects {
         program.set("uLowDistance", 3);
         program.set("uViewSize", (float) width, (float) height);
         program.set("uEdges", scene.edges() ? 1f : 0f);
-        program.set("uFixup", 1f);
+        program.set("uFixup", marked ? 2f : 1f);
+        boolean counted = profiled != null && EffectProfile.sampling();
+        if (counted) {
+            if (secondPassQuery == 0) secondPassQuery = GL15C.glGenQueries();
+            GL15C.glBeginQuery(GL15C.GL_SAMPLES_PASSED, secondPassQuery);
+        }
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        if (counted) {
+            GL15C.glEndQuery(GL15C.GL_SAMPLES_PASSED);
+            secondPassPixels = GL15C.glGetQueryObjecti(secondPassQuery, GL15C.GL_QUERY_RESULT);
+        }
         program.set("uFixup", 0f);
+        if (marked) {
+            GL11C.glDisable(GL11C.GL_STENCIL_TEST);
+            restoreStencil(kept);
+        }
+    }
+
+    /**
+     * Gives the effects' framebuffer, which is bound, a stencil of the view's size. False where that cannot be
+     * had: the second pass then finds its pixels by itself, as it did.
+     */
+    private static boolean coverStencil(int width, int height) {
+        if (coverBroken) return false;
+        if (coverStencil != 0 && width == coverWidth && height == coverHeight) return true;
+        int bound = GL11C.glGetInteger(GL30C.GL_RENDERBUFFER_BINDING);
+        if (coverStencil == 0) coverStencil = GL30C.glGenRenderbuffers();
+        GL30C.glBindRenderbuffer(GL30C.GL_RENDERBUFFER, coverStencil);
+        GL30C.glRenderbufferStorage(GL30C.GL_RENDERBUFFER, GL30C.GL_DEPTH24_STENCIL8, width, height);
+        GL30C.glBindRenderbuffer(GL30C.GL_RENDERBUFFER, bound);
+        GL30C.glFramebufferRenderbuffer(GL30C.GL_FRAMEBUFFER, GL30C.GL_DEPTH_STENCIL_ATTACHMENT,
+                GL30C.GL_RENDERBUFFER, coverStencil);
+        coverWidth = width;
+        coverHeight = height;
+        if (GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
+            GL30C.glFramebufferRenderbuffer(GL30C.GL_FRAMEBUFFER, GL30C.GL_DEPTH_STENCIL_ATTACHMENT,
+                    GL30C.GL_RENDERBUFFER, 0);
+            coverBroken = true;
+            LOGGER.warn("No stencil for the world effects' framebuffer: the half-resolution path goes without");
+            return false;
+        }
+        return true;
+    }
+
+    private static final int[] STENCIL_STATE = {
+            GL11C.GL_STENCIL_FUNC, GL11C.GL_STENCIL_REF, GL11C.GL_STENCIL_VALUE_MASK, GL11C.GL_STENCIL_FAIL,
+            GL11C.GL_STENCIL_PASS_DEPTH_FAIL, GL11C.GL_STENCIL_PASS_DEPTH_PASS, GL11C.GL_STENCIL_WRITEMASK,
+            GL20C.GL_STENCIL_BACK_FUNC, GL20C.GL_STENCIL_BACK_REF, GL20C.GL_STENCIL_BACK_VALUE_MASK,
+            GL20C.GL_STENCIL_BACK_FAIL, GL20C.GL_STENCIL_BACK_PASS_DEPTH_FAIL, GL20C.GL_STENCIL_BACK_PASS_DEPTH_PASS,
+            GL20C.GL_STENCIL_BACK_WRITEMASK, GL11C.GL_STENCIL_CLEAR_VALUE};
+
+    /** The game's stencil function, operations, masks and clear value, front and back. */
+    private static int[] stencilState() {
+        int[] state = new int[STENCIL_STATE.length];
+        for (int i = 0; i < state.length; i++) state[i] = GL11C.glGetInteger(STENCIL_STATE[i]);
+        return state;
+    }
+
+    private static void restoreStencil(int[] state) {
+        GL20C.glStencilFuncSeparate(GL11C.GL_FRONT, state[0], state[1], state[2]);
+        GL20C.glStencilOpSeparate(GL11C.GL_FRONT, state[3], state[4], state[5]);
+        GL20C.glStencilMaskSeparate(GL11C.GL_FRONT, state[6]);
+        GL20C.glStencilFuncSeparate(GL11C.GL_BACK, state[7], state[8], state[9]);
+        GL20C.glStencilOpSeparate(GL11C.GL_BACK, state[10], state[11], state[12]);
+        GL20C.glStencilMaskSeparate(GL11C.GL_BACK, state[13]);
+        GL11C.glClearStencil(state[14]);
     }
 
     /**

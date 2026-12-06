@@ -33,7 +33,7 @@ uniform sampler2D uSceneResolved;  // a shader pack's distance to the scene, res
 uniform float uEdges;         // 1 while that is bound and this pass steadies the effect along terrain edges with it
 uniform float uEdgePower;     // the power the near surface's share of an edge pixel is raised to: 2 for a dark effect, 1 for a light one (see sceneEdge)
 uniform sampler2D uLowDistance;    // the distance each march of the half-resolution path went to (see halfCovers)
-uniform float uFixup;         // 1 while an effect is marched at full size on the pixels its half-resolution marches do not cover
+uniform float uFixup;         // 1 while an effect is marched at full size on the pixels its half-resolution marches do not cover, 2 when the stencil already leaves only those
 uniform sampler2D uLightCard;      // a shader pack's light card: what its light makes of a white, matt surface in its finished image (see lightCard)
 uniform float uLightCardOn;   // 1 while that is bound
 uniform int uSteps;           // ray-march samples, already reduced for small or distant effects

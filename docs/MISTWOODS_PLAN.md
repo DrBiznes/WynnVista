@@ -18,7 +18,7 @@ Seen in the fixture runs `mw1-*` to `mw7-*`: it reads as a sheet of tinted glass
 3. **Cover.** From outside and above it hides the forest floor and the lower trees. To be tuned later.
 4. **Where it is seen.** From outside the woods and from above the canopy. For a camera inside the biome's fog the effect is faded out and the biome's fog takes over.
 5. **Mistfalls** (decided 2026-12-01, in place of "dropped for now"; built, see step 3 under "Next steps"). Mist pours over the industrial wall and down its far side towards Timasca, most of it beside the citadel, and on Hyloch's side through the gate between the two towers beside the citadel, into Highlands Gate. Over the top of a wall and down its far side is allowed; through a wall never is. Still dropped for now: the flow around the trunks.
-6. **Fruma zone.** Later. See below.
+6. **Fruma zone.** Dropped (decided 2026-12-05). See below.
 
 ## The biome's fog (what the effect must respect)
 
@@ -109,17 +109,13 @@ In this order (steps 1 to 3 approved 2026-12-04, see the review above):
    - **The other effects on the card** (2026-12-05, fixture only): the smoke plume, the lava fog, the Sky Islands void and the Sky Islands air take Wynn-Photon's light from the card as the mist does, through one function (see WORLD_EFFECTS.md, Lighting under a shader pack, Under a pack with a light card). The cloud distance and the scene distance stay as they are, and so does the sky probe. To be judged by the maintainer from the frames.
    - Open: the hanging plants on the live server; the fixture's pinned Wynn-Photon version.
 5. **Performance and culling** (added 2026-12-01; last, after the patches, so that it is measured on the final look of the mist). The aim is to pay for the march only where the mist can be seen:
-   - **Only inside Fruma.** Fruma is ringed by a huge mountain border, so from outside it the mist is not in view and nothing of it should be drawn or marched. This needs the polygon test on the camera's position from "Fruma zone" below, with a short fade at the border. This is the largest saving and comes first.
+   - **Only inside Fruma.** Dropped (decided 2026-12-05). This was to be a polygon test on the camera's position, and was expected to be the largest saving. Measured in the fixture from the Ragni side, the mist already costs 0.02 ms: the pass is cut down to the rectangle of the screen its box covers.
    - **Out of view inside Fruma.** Skip the pass when the mist's volume (its map rectangle and top height) is outside the view frustum, or the camera is too far for it to show, and when the hand-over to the biome's fog is fully faded out.
    - **Cheaper where it is cheap.** Per-pixel early outs for rays that miss the volume, a cap on steps by distance, and the half-resolution path used wherever it does not show.
    - **Measure.** Frame time before and after in the fixture and on the live server, with and without a shader pack, in the three places that matter: inside the biome's fog, above the canopy, and outside the mist. Nothing here may change how the mist looks inside its view.
 
-Not placed in that order: the hand-over at the biome's border, which has not been judged yet; the flow around the trunks, if wanted; the rest of the Fruma zone (hiding the other effects of the map for a camera in Fruma).
+Not placed in that order: the hand-over at the biome's border, which has not been judged yet; the flow around the trunks, if wanted.
 
-## Fruma zone (later)
+## Fruma zone (dropped)
 
-World effects of Fruma are to be seen only from inside Fruma, and for a camera in Fruma no effect of the rest of the map is drawn. This is about effects only, not about which LODs are shown.
-
-- `EffectRegion` asks whether an effect's anchor is inside the LOD mask's rectangles; `VisibilityMask` holds at most eight axis-aligned rectangles. Fruma's eastern border is a ridge that runs diagonally, so the zone needs a polygon.
-- Planned: a polygon test on the camera's position, with a short fade, in `EffectRegion`. The polygon's corners are not chosen yet.
-- The mist's culling (step 5 under "Next steps") needs this same test, so the polygon is built there first, for the mist; the other effects can use it afterwards.
+Dropped on 2026-12-05, and not built. The idea was that world effects of Fruma are seen only from inside Fruma, and that for a camera in Fruma no effect of the rest of the map is drawn, by a polygon test on the camera's position in `EffectRegion`. Its first use was to be the mist's culling, which turned out not to need it (step 5 under "Next steps").

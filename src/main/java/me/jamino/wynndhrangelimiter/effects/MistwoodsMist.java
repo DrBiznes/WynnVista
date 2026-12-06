@@ -59,6 +59,15 @@ public final class MistwoodsMist implements WorldEffect {
      */
     public static final double SKIRT = 56;
 
+    /** The share of the biome's fog from which the shader draws nothing of the mist. */
+    public static final float GONE = 0.996f;
+
+    /** {@code -Dwynnvista.mist.fakeFog=true}: as if the camera stood in the biome's fog, which the fixture has not. */
+    private static final boolean FAKE_FOG = Boolean.getBoolean("wynnvista.mist.fakeFog");
+    /** {@code -Dwynnvista.mist.phase=0.3}: the moving patterns held still there, to compare two runs' frames. */
+    private static final float PINNED_PHASE = Float.parseFloat(System.getProperty("wynnvista.mist.phase", "-1"));
+    private static final String VARIANT = System.getProperty("wynnvista.mist.variant", "");
+
     private static final Bounds BOUNDS = new Bounds(MAP_MIN_X, FLOOR_Y, MAP_MIN_Z,
             MAP_MIN_X + MAP_SIZE_X, TOP_Y + RISE, MAP_MIN_Z + MAP_SIZE_Z + SKIRT);
 
@@ -71,7 +80,14 @@ public final class MistwoodsMist implements WorldEffect {
     @Override public String description() {
         return "Mist that fills the Mistwoods up into the crowns of the giant trees, seen from outside the woods";
     }
-    @Override public String shader() { return "mistwoods_mist.fsh"; }
+    /**
+     * {@code -Dwynnvista.mist.variant=base} draws the shader as it was before the performance work, and
+     * {@code =ab} the two in turn, a batch of the effect profile each, to time one against the other in one run.
+     */
+    @Override public String shader() {
+        boolean base = "base".equals(VARIANT) || "ab".equals(VARIANT) && (EffectProfile.batch() & 1) == 1;
+        return base ? "mistwoods_mist_base.fsh" : "mistwoods_mist.fsh";
+    }
     @Override public String terrainMap() { return MAP; }
     /** The mist is light: squared, a vine's share of its pixels let the mist behind it through as a pale ghost. */
     @Override public float edgeSharePower() { return 0.5f; }
@@ -88,18 +104,27 @@ public final class MistwoodsMist implements WorldEffect {
         return BOUNDS.groundDistance(x, z) <= REACH;
     }
 
+    /**
+     * The hand-over to the biome's fog is worked out here, once a frame, and not while drawing: once the fog
+     * has taken over the mist is not drawn, and it has to come back when the fog goes.
+     */
+    @Override
+    public boolean shown(EffectFrame frame) {
+        long now = System.nanoTime();
+        inFog = ease(inFog, fogTarget(FAKE_FOG ? 0 : frame.fogEnd()), inFogAt == 0 ? Double.MAX_VALUE : (now - inFogAt) / 1.0e9);
+        inFogAt = now;
+        return inFog < GONE;
+    }
+
     @Override
     public void upload(EffectProgram program, EffectFrame frame) {
         SmokePlume.Lighting light = SmokePlume.lighting(frame);
-        long now = System.nanoTime();
-        inFog = ease(inFog, fogTarget(frame.fogEnd()), inFogAt == 0 ? Double.MAX_VALUE : (now - inFogAt) / 1.0e9);
-        inFogAt = now;
         program.set("uSkyMatch", frame.packLighting() ? 1f : 0f);
         program.set("uMap", (float) (MAP_MIN_X - frame.cameraX()), (float) (MAP_MIN_Z - frame.cameraZ()), MAP_SIZE_X,
                 MAP_SIZE_Z);
         program.set("uCameraY", (float) frame.cameraY());
         program.set("uNoiseOrigin", wrap(frame.cameraX()), wrap(frame.cameraZ()));
-        program.set("uPhase", phase(frame.worldTime(), frame.tickProgress()));
+        program.set("uPhase", PINNED_PHASE >= 0 ? PINNED_PHASE : phase(frame.worldTime(), frame.tickProgress()));
         program.set("uLightDir", light.dirX(), light.dirY(), light.dirZ());
         program.set("uLightColor", light.red(), light.green(), light.blue());
         program.set("uAmbient", light.ambientRed(), light.ambientGreen(), light.ambientBlue());

@@ -91,6 +91,7 @@ const float FAR = 1300.0;               // blocks of ray marched at most
 const float MAX_OPACITY = 0.98;
 const int MAX_STEPS = 72;
 const float SKIRT = 56.0;               // blocks past the map's south side over which the mist runs on and thins out
+const float DEEP = 40.0;                // blocks below the map's top from which the mist is whole whatever its billows do: they and the fraying lower the surface by 22 at most, and it is whole SOFT below that
 
 const float PERIOD = 2048.0;            // blocks per repeat of the noise; one of its cells is 64 blocks at scale 1
 const vec2 WIND = vec2(-3.0, 1.0);      // noise repeats the mist drifts per uPhase: 1 block a second, down the valley
@@ -210,6 +211,9 @@ vec3 mist(vec3 p, int detail) {
     // Nothing of it reaches this high here: no noise needs reading. The surface is about as far below as the
     // top is.
     if (y > top + RISE) return vec3(thin, 0.0, top - y);
+    // Far under the top, away from the walls, the mist is whole whatever the billows do, and no noise needs
+    // reading either: the depth returned is no more than the true one and no less than SOFT.
+    if (map.g <= 0.0 && top - y > DEEP) return vec3(thin, top - y, top - y - (DEEP - SOFT));
 
     // The pattern drifts with the wind and turns over slowly as it goes.
     vec2 place = (uNoiseOrigin + p.xz) / PERIOD - WIND * uPhase;
@@ -398,6 +402,20 @@ vec3 lightOnMist(float open, float direct) {
     return rollOff(skyOnMist * open + sunOnMist * direct + nightOnMist);
 }
 
+// The biome's fog as it is on the screen, set by effect().
+vec3 biomeFog = vec3(0.0);
+
+/**
+ * The light on the mist at p, camera-relative and `below` blocks under the map's top, where `reaching` of what
+ * is there reaches the eye. The sky's light is lost with depth below the top; the sun's on its way through the
+ * billows between p and the sun. Deep in the mist that is not worth the samples.
+ */
+vec3 lightAt(vec3 p, float below, float reaching) {
+    float open = exp(-below / AMBIENT_DEPTH);
+    float direct = reaching > 0.08 ? sunThrough(p) : 0.0;
+    return mix(lightOnMist(mix(SKY_DEEP, SKY_TOP, open), direct), biomeFog, uBiomeFog);
+}
+
 /**
  * The mistpool over the block column at `at`, in blocks from the map's corner: x how much of one there is,
  * 0..1, y the height of its surface. Read filtered, so neither has a step from one column to the next.
@@ -449,6 +467,13 @@ float pool(vec3 hit, vec3 dir, float reach) {
     return far * POOL_MOST * (1.0 - exp(-POOL_EXTINCTION * through * smoothstep(0.2, 0.75, wisps) * 1.6));
 }
 
+/** Whether a mistpool lies at `hit`, camera-relative, or just in front of it: pool() gives nothing otherwise. */
+bool poolAbout(vec3 hit, vec3 dir) {
+    vec2 at = hit.xz - uMap.xy;
+    if (at.x < 1.0 || at.y < 1.0 || at.x > uMap.z - 1.0 || at.y > uMap.w - 1.0) return false;
+    return max(poolAt(at).x, poolAt(at - dir.xz * 0.75).x) > 0.004;
+}
+
 /** One pixel, marched up to sceneDistance(); main() is in effect_main.glsl. */
 void effect() {
     vec2 uv = gl_FragCoord.xy / uViewSize;
@@ -473,6 +498,10 @@ void effect() {
     } else if (eye < FLOOR || eye > TOP + RISE) {
         span.y = span.x;
     }
+    // A ray that meets no mist, to terrain that no mistpool lies on, has nothing to light: most of the
+    // pixels of a view from outside the woods, where the mist's box is behind a wall or a mountain.
+    bool pooled = uMirror.x < 0.5 && fragDistance < FAR && poolAbout(rayOrigin + dir * fragDistance, dir);
+    if (span.y <= span.x && !pooled) return;
 
     // Lit by the sky from above and by the sun or moon through the mist. Towards the sun its thin edges are
     // bright; away from it a little light comes back. The mist's top faces up and is lit by the sky above it,
@@ -490,7 +519,7 @@ void effect() {
     sunOnMist = sun;
     nightOnMist = night;
     // The biome's fog as it is on the screen: the game's fog colour, which WynnIris keeps from going black.
-    vec3 biomeFog = uFogColor * max(1.0, FOG_FLOOR / max(luminance(uFogColor), 1.0e-4));
+    biomeFog = uFogColor * max(1.0, FOG_FLOOR / max(luminance(uFogColor), 1.0e-4));
 
     vec4 cloud;
     float cloudAt = cloudDistance(uv, ndc, dir, cloud);
@@ -557,15 +586,10 @@ void effect() {
         float whole = clearRange;
         vec3 p = rayOrigin + dir * t;
         bool hereIn = here.z > -FUZZ && here.x > 0.004;
+        // Worked out at every sample in the mist, also at one whose stretches gather nothing: putting it off
+        // until a stretch needed it made the march slower, not faster (2026-12-05, 0.3 ms of 1.2 at 1920x1080).
         vec3 lit = vec3(0.0);
-        if (hereIn) {
-            // The sky's light is lost with depth below the top; the sun's on its way through the billows
-            // between here and the sun. Deep in the mist neither is worth the samples.
-            float open = exp(-here.y / AMBIENT_DEPTH);
-            float direct = transmittance > 0.08 ? sunThrough(p) : 0.0;
-            lit = lightOnMist(mix(SKY_DEEP, SKY_TOP, open), direct);
-            lit = mix(lit, biomeFog, uBiomeFog);
-        }
+        if (hereIn) lit = lightAt(p, here.y, transmittance);
         if (lastIn || hereIn) {
             float stretch = t - before;
             float d = meanDensity(last, here) * mix(NEAR_CLEAR, 1.0, smoothstep(2.0, whole, 0.5 * (before + t)));
@@ -591,7 +615,7 @@ void effect() {
     }
 
     // A mistpool on the terrain this pixel shows, behind whatever the march gathered.
-    if (uMirror.x < 0.5 && fragDistance < FAR && transmittance > 0.02) {
+    if (pooled && transmittance > 0.02) {
         vec3 hit = rayOrigin + dir * fragDistance;
         float lying = pool(hit, dir, fragDistance);
         if (lying > 0.004) {

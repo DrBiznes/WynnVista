@@ -17,7 +17,8 @@ void main() {
     float nearShare;
     bool edge = false;
     // The second pass of the half-resolution path: only the pixels its marches do not cover.
-    if (uFixup > 0.5 && halfCovers(uv, uv * 2.0 - 1.0)) discard;
+    // With uFixup 2 the stencil has left only those pixels, and nothing needs testing here.
+    if (uFixup > 0.5 && uFixup < 1.5 && halfCovers(uv, uv * 2.0 - 1.0)) discard;
     if (uEdges > 0.5) {
         edge = sceneEdge(uv, uv * 2.0 - 1.0, near, far, nearShare);
         sceneOverride = near;

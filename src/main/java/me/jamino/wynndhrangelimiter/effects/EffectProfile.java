@@ -28,6 +28,10 @@ final class EffectProfile {
     private static int marks;
     private static int pending;
     private static int frames;
+    /** Batches logged so far; a run that compares two versions of a shader draws them in turn, a batch each. */
+    private static int batches;
+    /** Where the camera was in the last frame, for the log. */
+    private static String note = "";
     private static long totalNanos;
     private static int worldQuery;
     /** When the world's rendering started: in the frame being drawn, and in the one waiting to be read back. */
@@ -80,6 +84,16 @@ final class EffectProfile {
         pendingWorldStart = worldStart;
     }
 
+    /** How many batches have been logged: even while the first, third, ... is being timed. */
+    static int batch() {
+        return batches;
+    }
+
+    /** A word on this frame for the batch's first line: where the camera is. */
+    static void note(String text) {
+        if (ENABLED) note = text;
+    }
+
     static void detail(String label, String detail) {
         if (ENABLED) DETAILS.put(label, detail);
     }
@@ -99,6 +113,7 @@ final class EffectProfile {
         if (++frames < FRAMES) return;
         StringBuilder log = new StringBuilder(String.format("World effects GPU time: %.3f ms/frame over %d frames",
                 totalNanos / 1.0e6 / FRAMES, FRAMES));
+        log.append(" [").append(note).append(']');
         log.append(String.format("%n  before the effects (game, LODs, shader pack): %.3f ms", worldNanos / 1.0e6 / FRAMES));
         for (Map.Entry<String, long[]> part : PARTS.entrySet()) {
             long[] time = part.getValue();
@@ -109,6 +124,7 @@ final class EffectProfile {
         }
         LOGGER.info(log.toString());
         frames = 0;
+        batches++;
         totalNanos = 0;
         worldNanos = 0;
         PARTS.clear();

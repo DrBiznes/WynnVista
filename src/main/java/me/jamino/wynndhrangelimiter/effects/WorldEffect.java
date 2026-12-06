@@ -25,6 +25,13 @@ public interface WorldEffect {
     /** Whether the effect has anything to draw with its options as they are; false skips it altogether. */
     default boolean hasContent() { return true; }
 
+    /**
+     * Whether anything of the effect is drawn in this frame: asked once a frame of every effect that is in
+     * range and in view, before any GL call for it. An effect that fades itself out, as the Mistwoods mist
+     * does inside its biome's fog, says no once it has gone, and costs nothing while it is.
+     */
+    default boolean shown(EffectFrame frame) { return true; }
+
     /** Fragment shader file under {@code assets/wynnvista/shaders/effects/}; may change with the config. */
     String shader();
 
