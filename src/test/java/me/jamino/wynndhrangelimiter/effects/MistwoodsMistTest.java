@@ -428,8 +428,8 @@ class MistwoodsMistTest {
         assertEquals(1f, MistwoodsMist.ease(0, 1, Double.MAX_VALUE));
         assertEquals(0f, MistwoodsMist.ease(1, 0, Double.MAX_VALUE));
         String source = EffectProgram.source(new MistwoodsMist().shader());
-        assertTrue(source.contains("uniform float uBiomeFog;"));
-        assertTrue(source.contains("float shown = 1.0 - uBiomeFog;"));
+        assertTrue(source.contains("uniform float uInBiomeFog;"));
+        assertTrue(source.contains("float shown = 1.0 - uInBiomeFog;"));
         assertTrue(source.contains("if (shown <= 0.004) return;"));
     }
 

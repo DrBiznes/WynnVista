@@ -28,7 +28,7 @@ uniform vec3 uLightDir;         // unit direction towards the sun or moon
 uniform vec3 uLightColor;
 uniform vec3 uAmbient;
 uniform float uGlow;            // 1 at night, less by day
-uniform float uBiomeFog;        // how far the camera is in the fog the Mistwoods' biome lays over the screen, 0..1
+uniform float uInBiomeFog;      // how far the camera is in the fog the Mistwoods' biome lays over the screen, 0..1
 
 layout(location = 0) out vec4 fragColor;       // premultiplied colour and opacity
 layout(location = 1) out float fragDistance;   // terrain distance, for the half-resolution path
@@ -403,7 +403,7 @@ vec3 lightOnMist(float open, float direct) {
 }
 
 // The biome's fog as it is on the screen, set by effect().
-vec3 biomeFog = vec3(0.0);
+vec3 screenFog = vec3(0.0);
 
 /**
  * The light on the mist at p, camera-relative and `below` blocks under the map's top, where `reaching` of what
@@ -413,7 +413,7 @@ vec3 biomeFog = vec3(0.0);
 vec3 lightAt(vec3 p, float below, float reaching) {
     float open = exp(-below / AMBIENT_DEPTH);
     float direct = reaching > 0.08 ? sunThrough(p) : 0.0;
-    return mix(lightOnMist(mix(SKY_DEEP, SKY_TOP, open), direct), biomeFog, uBiomeFog);
+    return mix(lightOnMist(mix(SKY_DEEP, SKY_TOP, open), direct), screenFog, uInBiomeFog);
 }
 
 /**
@@ -484,7 +484,7 @@ void effect() {
     fragColor = vec4(0.0);
     fragDistance = beginRay(uv, ndc, dir);
     // The biome's fog has taken over.
-    float shown = 1.0 - uBiomeFog;
+    float shown = 1.0 - uInBiomeFog;
     if (shown <= 0.004) return;
     vec2 span = boxSpan(dir);
     span.y = min(min(span.y, fragDistance), FAR);
@@ -519,7 +519,7 @@ void effect() {
     sunOnMist = sun;
     nightOnMist = night;
     // The biome's fog as it is on the screen: the game's fog colour, which WynnIris keeps from going black.
-    biomeFog = uFogColor * max(1.0, FOG_FLOOR / max(luminance(uFogColor), 1.0e-4));
+    screenFog = uFogColor * max(1.0, FOG_FLOOR / max(luminance(uFogColor), 1.0e-4));
 
     vec4 cloud;
     float cloudAt = cloudDistance(uv, ndc, dir, cloud);
@@ -623,7 +623,7 @@ void effect() {
             if (firstHit < 0.0) firstHit = fragDistance;
             // Lit as the top of the mist is, and shaded by the mist that stands between it and the sun.
             vec3 lit = lightOnMist(SKY_TOP, sunThrough(hit + vec3(0.0, 1.0, 0.0)));
-            colour += transmittance * lying * mix(lit, biomeFog, uBiomeFog);
+            colour += transmittance * lying * mix(lit, screenFog, uInBiomeFog);
             transmittance *= 1.0 - lying;
         }
     }

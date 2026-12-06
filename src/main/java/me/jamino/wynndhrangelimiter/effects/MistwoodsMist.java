@@ -129,7 +129,7 @@ public final class MistwoodsMist implements WorldEffect {
         program.set("uLightColor", light.red(), light.green(), light.blue());
         program.set("uAmbient", light.ambientRed(), light.ambientGreen(), light.ambientBlue());
         program.set("uGlow", Math.max(0, Math.min(1, light.glow())));
-        program.set("uBiomeFog", inFog);
+        program.set("uInBiomeFog", inFog);
     }
 
     /** 1 where a fog end distance is a biome's own fog, 0 where it is the game's default. */

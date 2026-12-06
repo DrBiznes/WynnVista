@@ -1,5 +1,6 @@
 package me.jamino.wynndhrangelimiter.compat.iris;
 
+import me.jamino.wynndhrangelimiter.effects.BiomeFog;
 import me.jamino.wynndhrangelimiter.effects.EffectFog;
 import me.jamino.wynndhrangelimiter.effects.PackClouds;
 import net.fabricmc.loader.api.FabricLoader;
@@ -27,6 +28,7 @@ public final class IrisSupport {
     private static boolean packColorBroken;
     private static boolean opaqueDepthBroken;
     private static boolean dhDepthBroken;
+    private static Boolean biomeFog;
 
     private IrisSupport() {}
 
@@ -155,6 +157,40 @@ public final class IrisSupport {
                     + "world effects will not be reflected in its water", e);
             return null;
         }
+    }
+
+    /**
+     * The fog WynnIris drew over the shader pack's finished image this frame, as it does in the Mist Woods;
+     * null when it drew none, no pack renders, or this is an Iris without that pass, as stock Iris is.
+     *
+     * @param viewDistance the vanilla render distance in blocks
+     */
+    public static BiomeFog biomeFog(float viewDistance) {
+        if (!shaderPackInUse() || !biomeFogSupported()) return null;
+        try {
+            return IrisBiomeFog.current(viewDistance);
+        } catch (LinkageError | ReflectiveOperationException | RuntimeException e) {
+            biomeFog = false;
+            LOGGER.warn("WynnIris' Mist Woods fog is not readable from this build; world effects will show "
+                    + "through it", e);
+            return null;
+        }
+    }
+
+    private static synchronized boolean biomeFogSupported() {
+        if (biomeFog == null) {
+            String owner = "net/irisshaders/iris/pipeline/IrisRenderingPipeline";
+            String settings = "net/irisshaders/iris/gui/option/IrisVideoSettings";
+            biomeFog = hasField(owner, "biomeFogOpacity", "F") && hasField(owner, "biomeFogStart", "F")
+                    && hasField(owner, "biomeFogEnd", "F")
+                    && hasField(settings, "wynncraftMistWoodsFogDensity", "I")
+                    && hasField(settings, "wynncraftMistWoodsFogMinDistance", "I")
+                    && hasField(settings, "wynncraftMistWoodsFogSunTintReduction", "Z")
+                    && hasField(settings, "wynncraftMistWoodsFogSunTintAmount", "I")
+                    && hasMethod("net/irisshaders/iris/uniforms/CapturedRenderingState", "getUntintedFogColor",
+                    "()Lorg/joml/Vector3d;");
+        }
+        return biomeFog;
     }
 
     private static final EffectFog.PackOptions UNKNOWN_PACK = new EffectFog.PackOptions() {

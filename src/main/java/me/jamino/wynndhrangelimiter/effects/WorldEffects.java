@@ -114,6 +114,13 @@ public final class WorldEffects {
     private static EffectProgram fogProgram;
     private static EffectProgram fogSamplesProgram;
     private static boolean fogBroken;
+    /** The vanilla depth with translucent blocks taken out of it (see_through.fsh), for effects behind glass. */
+    private static EffectProgram seeThroughProgram;
+    private static boolean seeThroughBroken;
+    private static int seeThroughFramebuffer;
+    private static int seeThroughTexture;
+    private static int seeThroughWidth;
+    private static int seeThroughHeight;
     /** The probe's samples of the world image ({@code fog_probe_layout.glsl}), shared by every effect's probe. */
     private static int probeSamplesFramebuffer;
     private static int probeSamplesTexture;
@@ -178,7 +185,7 @@ public final class WorldEffects {
      * are steadied along terrain edges.
      */
     private record Scene(Matrix4f forward, Matrix4f inverse, LodDepth.Layer lod, CloudLayer.Layer clouds,
-                         float cloudHeight, float cameraY, FogModel fog, FogTable.Range fogRange,
+                         float cloudHeight, float cameraY, FogModel fog, BiomeFog biomeFog, FogTable.Range fogRange,
                          boolean packClouds, boolean probes, boolean edges, int lightCard) {}
 
     /**
@@ -306,6 +313,20 @@ public final class WorldEffects {
                              float cloudHeight, float viewDistance, Vector4f fogColor, Framebuffer main, int color,
                              int depth, PackWater water) {
         LodDepth.Layer lod = LodDepth.resolve();
+        // WynnIris' own fog over the pack's image is known exactly, whatever the pack. What lies wholly in
+        // its full strength would be drawn in the colour of the fog behind it, and is not drawn.
+        BiomeFog biomeFog = ModConfig.effectFogModels() ? IrisSupport.biomeFog(viewDistance) : null;
+        if (biomeFog != null) {
+            List<Visible> shown = new ArrayList<>(visible.size());
+            for (Visible entry : visible) {
+                if (!biomeFog.hides(nearestDepth(entry.effect().bounds(), frame, viewProjection))) shown.add(entry);
+            }
+            if (shown.isEmpty()) {
+                logState("none drawn: all " + visible.size() + " are in WynnIris' biome fog");
+                return;
+            }
+            visible = shown;
+        }
         // Water is where the depth with translucents differs from the depth without them: the pack's own
         // pair of depth buffers for the vanilla world, the LOD mod's for its terrain.
         int opaqueDepth = water == null ? 0 : IrisSupport.opaqueDepthTexture();
@@ -333,8 +354,10 @@ public final class WorldEffects {
         logState(visible.size() + " drawn with " + (lod == null ? "vanilla depth only" : "vanilla + LOD depth")
                 + (resolvedDistance != 0 ? ", edges steadied by the pack" : "")
                 + (lightCard != 0 ? ", lit by the pack's light card" : "")
+                + (SceneDepth.translucentPair() != null ? ", seen through glass" : "")
                 + (clouds != null ? ", under a cloud layer" : packTextures != null ? ", under the pack's clouds" : "")
                 + ", fog: " + (fog == null ? "measured" : fog.name())
+                + (biomeFog == null ? "" : ", under WynnIris' biome fog")
                 + (!mirrored ? "" : ", mirrored in " + (opaqueDepth > 0 && lodWater ? "vanilla and LOD"
                 : lodWater ? "LOD" : "vanilla") + " water"));
         List<WorldEffect.Bounds> boxes = new ArrayList<>(visible.size());
@@ -343,7 +366,7 @@ public final class WorldEffects {
         // it (a shader pack's sky), and for the sky that lights the effects under a pack; otherwise not at all.
         boolean probes = fog == null || fog.measured() || fog.colour() == null || frame.packLighting();
         Scene scene = new Scene(viewProjection, new Matrix4f(viewProjection).invert(), lod, clouds, cloudHeight,
-                (float) frame.cameraY(), fog,
+                (float) frame.cameraY(), fog, biomeFog,
                 FogTable.range(frame.cameraX(), frame.cameraZ(), boxes), packTextures != null, probes,
                 resolvedDistance != 0, lightCard);
 
@@ -354,6 +377,8 @@ public final class WorldEffects {
             GL11C.glDisable(GL11C.GL_STENCIL_TEST);
             GL11C.glDepthMask(false);
             GL11C.glColorMask(true, true, true, true);
+            // From here on the depth the effects stop at is the one with glass taken out of it, where known.
+            depth = seeThrough(depth, scene.inverse());
             GL11C.glEnable(GL11C.GL_BLEND);
             GL20C.glBlendEquationSeparate(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
             bind(0, GL11C.GL_TEXTURE_2D, depth);
@@ -425,6 +450,19 @@ public final class WorldEffects {
         } finally {
             saved.restore();
         }
+    }
+
+    /** Blocks in front of the camera, along its view axis, of the nearest corner of a box; negative behind it. */
+    private static double nearestDepth(WorldEffect.Bounds box, EffectFrame frame, Matrix4f viewProjection) {
+        double nearest = Double.MAX_VALUE;
+        Vector4f corner = new Vector4f();
+        for (int i = 0; i < 8; i++) {
+            corner.set((float) (((i & 1) == 0 ? box.minX() : box.maxX()) - frame.cameraX()),
+                    (float) (((i & 2) == 0 ? box.minY() : box.maxY()) - frame.cameraY()),
+                    (float) (((i & 4) == 0 ? box.minZ() : box.maxZ()) - frame.cameraZ()), 1).mul(viewProjection);
+            nearest = Math.min(nearest, corner.w);
+        }
+        return nearest;
     }
 
     /**
@@ -552,6 +590,14 @@ public final class WorldEffects {
         }
         if (fogColour == null) program.set("uFogTableColor", 0, 0, 0, 0);
         else program.set("uFogTableColor", fogColour[0], fogColour[1], fogColour[2], 1);
+        BiomeFog biomeFog = scene.biomeFog();
+        if (biomeFog == null) {
+            program.set("uBiomeFog", 0, 0, 0, 1);
+        } else {
+            program.set("uBiomeFog", biomeFog.start(), biomeFog.inverseDepth(), biomeFog.strength(),
+                    biomeFog.reach());
+            program.set("uBiomeFogColor", biomeFog.red(), biomeFog.green(), biomeFog.blue());
+        }
         program.set("uViewSize", (float) targetWidth, (float) targetHeight);
         program.set("uSceneResolved", 5);
         program.set("uEdges", 0f);
@@ -587,6 +633,67 @@ public final class WorldEffects {
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, bound);
         GL13C.glActiveTexture(active);
         return held ? texture : 0;
+    }
+
+    /**
+     * The vanilla depth with the game's translucent blocks taken out of it ({@code see_through.fsh}), so that
+     * effects behind glass are drawn; {@code depth} itself when the depth around the translucent blocks was not
+     * kept this frame or the shader is unusable. Units 0, 3 and 4, the bound framebuffer, the viewport,
+     * scissor and blending are set up again by the caller afterwards.
+     */
+    private static int seeThrough(int depth, Matrix4f inverse) {
+        int[] pair = SceneDepth.translucentPair();
+        if (pair == null || seeThroughBroken) return depth;
+        if (seeThroughProgram == null) {
+            try {
+                seeThroughProgram = EffectProgram.link("see_through.fsh");
+            } catch (RuntimeException e) {
+                seeThroughBroken = true;
+                LOGGER.error("World effects will not be seen through glass: its shader is unusable", e);
+                return depth;
+            }
+        }
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE3);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, depth);
+        int width = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_WIDTH);
+        int height = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_HEIGHT);
+        if (width <= 0 || height <= 0) return depth;
+        if (seeThroughFramebuffer == 0 || width != seeThroughWidth || height != seeThroughHeight) {
+            if (seeThroughFramebuffer == 0) {
+                seeThroughFramebuffer = GL30C.glGenFramebuffers();
+                seeThroughTexture = GL11C.glGenTextures();
+            }
+            seeThroughWidth = 0;
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, seeThroughTexture);
+            GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
+            resetUnpack();
+            // Full floats: a 24-bit depth is kept exactly, and the far plane's 1.0 stays 1.0.
+            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_R32F, width, height, 0, GL11C.GL_RED,
+                    GL11C.GL_FLOAT, (ByteBuffer) null);
+            GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, seeThroughFramebuffer);
+            GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
+                    seeThroughTexture, 0);
+            if (GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER) != GL30C.GL_FRAMEBUFFER_COMPLETE) {
+                throw new IllegalStateException("See-through depth buffer is incomplete");
+            }
+            seeThroughWidth = width;
+            seeThroughHeight = height;
+        }
+        GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, seeThroughFramebuffer);
+        GL11C.glViewport(0, 0, width, height);
+        GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+        GL11C.glDisable(GL11C.GL_BLEND);
+        bind(0, GL11C.GL_TEXTURE_2D, depth);
+        bind(3, GL11C.GL_TEXTURE_2D, pair[0]);
+        bind(4, GL11C.GL_TEXTURE_2D, pair[1]);
+        seeThroughProgram.use();
+        seeThroughProgram.set("uFinal", 0);
+        seeThroughProgram.set("uBefore", 3);
+        seeThroughProgram.set("uAfter", 4);
+        seeThroughProgram.set("uSceneInverse", inverse);
+        GL30C.glBindVertexArray(vertexArray);
+        GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        return seeThroughTexture;
     }
 
     /**

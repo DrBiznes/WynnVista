@@ -21,6 +21,8 @@ uniform sampler2D uFogTable;  // a pack's or LOD mod's fog (FogTable): x over gr
 uniform vec4 uFogTableRange;  // x: 1 / ground distance covered, 0 without a table, y: lowest height, camera-relative, z: 1 / height covered, w: 1 when the probe's measurement still applies
 uniform vec4 uFogTableColor;  // rgb: the fog's colour, a: 1 when it is known, 0 to take it from the probe
 uniform mat4 uSceneForward;   // camera-relative world -> vanilla clip space
+uniform vec4 uBiomeFog;       // WynnIris' fog over a shader pack's finished image (BiomeFog): x: blocks in front of the camera at which it begins, y: 1 / the blocks over which it grows, z: its full strength, 0 without it, w: blocks past which nothing is in the vanilla depth and it is full
+uniform vec3 uBiomeFogColor;
 uniform float uSkyMatch;      // 1 while a shader pack renders and the effect is lit by the sky that pack drew
 uniform float uReference;     // brightness of a middling part of the effect under its own light, now
 uniform sampler2D uOpaqueDepth;   // vanilla depth as it was before translucents were drawn (a shader pack's depthtex1)
@@ -235,6 +237,20 @@ vec2 tableFog(vec3 position) {
     return textureLod(uFogTable, clamp(uv, edge, 1.0 - edge), 0.0).rg;
 }
 
+const float BIOME_FOG_REACH_FROM = 0.8;  // BiomeFog.REACH_FROM
+
+/**
+ * Share of something at a camera-relative position that WynnIris' biome fog replaces with its colour. That
+ * pass fogs the finished image by each pixel's vanilla depth before the effects are drawn, and in full where
+ * there is none: the sky, and LOD terrain with it. Something out there is fogged as they are.
+ */
+float biomeFog(vec3 position) {
+    if (uBiomeFog.z <= 0.0) return 0.0;
+    float depth = (uSceneForward * vec4(position, 1.0)).w;
+    float ramp = clamp((depth - uBiomeFog.x) * uBiomeFog.y, 0.0, 1.0);
+    return max(ramp, smoothstep(BIOME_FOG_REACH_FROM, 1.0, depth / uBiomeFog.w)) * uBiomeFog.z;
+}
+
 int skyBands[SKY_BANDS];
 bool skyRead = false;
 
@@ -341,6 +357,16 @@ vec4 underClouds(vec4 whole, vec4 front, float haze, vec4 cloud, vec3 position) 
     }
     whole.rgb = throughFog(mix(whole.rgb, hazeColour * whole.a, haze), whole.a);
     front.rgb = throughFog(mix(front.rgb, hazeColour * front.a, haze), front.a);
+    // WynnIris' fog is the last thing over the world, so it goes over the effect last, as it would have had
+    // the effect been in the image. In full fog the effect is then the colour of the fogged sky behind it.
+    // A reflection is part of its water, which that pass has fogged already: see mirror().
+    if (uMirror.x < 0.5) {
+        float mist = biomeFog(position);
+        // All fog: the fogged sky that is there already, left as it is (BiomeFog.WHOLE).
+        if (mist >= 0.999) return vec4(0.0);
+        whole.rgb = mix(whole.rgb, uBiomeFogColor * whole.a, mist);
+        front.rgb = mix(front.rgb, uBiomeFogColor * front.a, mist);
+    }
     vec3 colour = front.rgb + (whole.rgb - front.rgb) * (1.0 - cloud.a);
     float behind = whole.a - front.a;
     // Blending the effect over the image also covers the cloud that is in front of it. With the cloud's
@@ -528,6 +554,8 @@ float mirror(vec2 uv, vec2 ndc, inout vec3 dir) {
     rayOrigin = point - reflected * reach;
     rayStart = reach;
     rayWeight = uWater.z * (uWater.x + (1.0 - uWater.x) * pow(1.0 - clamp(dot(-dir, normal), 0.0, 1.0), uWater.y));
+    // What WynnIris' biome fog has left of the water is all a reflection in it can add to.
+    rayWeight *= 1.0 - biomeFog(point);
     dir = reflected;
     vec2 span = boxSpan(dir);
     if (span.y <= span.x) return 0.0;
