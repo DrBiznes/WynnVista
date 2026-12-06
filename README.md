@@ -15,10 +15,15 @@ The Fog is coming. WynnVista is a Minecraft mod designed to enhance the gameplay
 - Configurable settings via Mod Menu or config file
 
 ## See It
+### The Mistwoods
+
+![mistwoods](https://github.com/user-attachments/assets/29e8bf44-0079-4c43-ad78-23080e8aefc7)
+
+MYSTERIOUS MIST!!!
+
 ### Sky Islands
 
-![sky-islands-sizzle](https://github.com/user-attachments/assets/68401d11-26b0-4539-91ed-2f15d3843eed)
-
+![skyislands](https://github.com/user-attachments/assets/3b28079c-b0c0-4cfa-8fd6-5ed80da41605)
 
 Lot's of sky islands effects!!
 
