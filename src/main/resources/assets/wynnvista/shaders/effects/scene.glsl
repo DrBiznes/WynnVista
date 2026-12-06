@@ -33,11 +33,12 @@ uniform vec3 uMirrorCamera;   // the camera's place in the ripple pattern, which
 uniform vec3 uWater;          // how much the pack's water reflects: x: seen from straight above, y: exponent of the rise towards a grazing view, z: strength
 uniform sampler2D uSceneResolved;  // a shader pack's distance to the scene, resolved over frames as its image is (see sceneEdge)
 uniform float uEdges;         // 1 while that is bound and this pass steadies the effect along terrain edges with it
-uniform float uEdgePower;     // the power the near surface's share of an edge pixel is raised to: 2 for a dark effect, 1 for a light one (see sceneEdge)
+uniform float uEdgePower;     // the power the near surface's share of an edge pixel is raised to: below 1 to favour the near surface (see sceneEdge)
 uniform sampler2D uLowDistance;    // the distance each march of the half-resolution path went to (see halfCovers)
 uniform float uFixup;         // 1 while an effect is marched at full size on the pixels its half-resolution marches do not cover, 2 when the stencil already leaves only those
 uniform sampler2D uLightCard;      // a shader pack's light card: what its light makes of a white, matt surface in its finished image (see lightCard)
 uniform float uLightCardOn;   // 1 while that is bound
+uniform sampler2D uBehind;    // the world image as it was before this effect was drawn, while uEdges is 1 (see edgeOnImage)
 uniform int uSteps;           // ray-march samples, already reduced for small or distant effects
 uniform int uOctaves;         // noise octaves worth sampling at this distance
 
@@ -124,6 +125,42 @@ float resolvedBlocks(float code) {
     return code > 0.99998 ? INF : exp2(code * EDGE_RANGE) - 1.0;
 }
 
+/** Set by sceneEdge(): which of the eight pixels around an edge pixel (bit 3 * row + column) are its far surface, and which its near one. */
+int edgeFar = 0;
+int edgeNear = 0;
+
+vec3 imageToLight(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+vec3 lightToImage(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+
+/** The mean of the world image as it was before this effect over the pixels around `pixel` in `mask`, and their count in w. */
+vec4 behindAround(ivec2 pixel, int mask) {
+    ivec2 size = textureSize(uBehind, 0);
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 9; i++) {
+        if ((mask & (1 << i)) == 0) continue;
+        sum += vec4(texelFetch(uBehind, clamp(pixel + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), size - 1), 0).rgb, 1.0);
+    }
+    return sum.w > 0.5 ? vec4(sum.rgb / sum.w, sum.w) : sum;
+}
+
+/**
+ * The near surface's share of an edge pixel as the image shows it: how far the pixel's colour lies from that
+ * of its far neighbours towards that of its near ones, in light. Where the two surfaces' colours are too close
+ * to tell, `share`, the share by the pack's resolved distance, is kept.
+ */
+float imageShare(vec2 uv, float share) {
+    ivec2 pixel = ivec2(uv * vec2(textureSize(uBehind, 0)));
+    vec4 behind = behindAround(pixel, edgeFar);
+    vec4 front = behindAround(pixel, edgeNear);
+    if (behind.w < 0.5 || front.w < 0.5) return share;
+    vec3 behindLight = imageToLight(behind.rgb);
+    vec3 apart = imageToLight(front.rgb) - behindLight;
+    float contrast = dot(apart, apart);
+    vec3 hereLight = imageToLight(texelFetch(uBehind, pixel, 0).rgb);
+    float measured = clamp(dot(hereLight - behindLight, apart) / max(contrast, 1.0e-8), 0.0, 1.0);
+    return mix(share, measured, smoothstep(1.0e-4, 1.0e-3, contrast));
+}
+
 /**
  * Whether two surfaces share this pixel. If so, their distances and the share of the pixel that the near one
  * covers; if not, the distance to the one surface in `near`.
@@ -132,10 +169,16 @@ float resolvedBlocks(float code) {
  * frames into a still image. The depth buffer is that of one shifted frame, so along the edge of a block a
  * pixel is the block in one frame and what is behind it in the next, and an effect cut off by the depth is
  * there and gone by turns over an image that does not move. A pack that also resolves its scene's distance
- * the way it resolves its colour (uSceneResolved; Wynn-Photon does) tells how much of the pixel each of the
- * two covers: its value lies between the nearest and the furthest distance among this pixel and the eight
- * around it, by the share of each. The effect is then marched for both and mixed by that share, the same in
- * every frame.
+ * the way it resolves its colour (uSceneResolved; Wynn-Photon does) tells which surfaces the pixel holds: its
+ * value lies between the nearest and the furthest distance among this pixel and the eight around it, by the
+ * share of each. The effect is then marched for both and mixed by the share, the same in every frame.
+ *
+ * The share itself is read from the image where the two surfaces' colours differ (imageShare): the pack
+ * resolves its colour and its distance with different weights and clamps, and smooths its colour along edges
+ * again afterwards, so the distance's share was often half again the colour's, and on every other pixel of an
+ * outline the distance had settled on the block while the colour was still part sky. A pixel beside an edge
+ * is therefore an edge pixel whatever its own distance says, and is marched once more only when its colour
+ * shows both surfaces.
  *
  * On a pixel that is all one surface the pack's value is that surface's distance without the frame's shift,
  * and is returned in place of the depth's: where a wall seen at a slant passes through something an effect
@@ -151,15 +194,33 @@ bool sceneEdge(vec2 uv, vec2 ndc, out float near, out float far, out float nearS
     nearShare = 1.0;
     float resolved = texelFetch(uSceneResolved, ivec2(uv * vec2(textureSize(uSceneResolved, 0))), 0).r;
     float same = EDGE_SAME / EDGE_RANGE;
-    if (abs(resolved - resolvedCode(here)) < same) {
-        near = resolvedBlocks(resolved);
-        return false;
-    }
+    bool settled = abs(resolved - resolvedCode(here)) < same;
     vec2 pixel = 1.0 / uViewSize;
+    // A settled pixel whose eight neighbours the pack has at about its own distance is inside a surface, which
+    // its resolved distance alone tells without the depth of the eight.
+    if (settled) {
+        ivec2 texel = ivec2(uv * vec2(textureSize(uSceneResolved, 0)));
+        ivec2 last = textureSize(uSceneResolved, 0) - 1;
+        bool inside = true;
+        for (int i = 0; i < 9 && inside; i++) {
+            if (i == 4) continue;
+            float other = texelFetch(uSceneResolved, clamp(texel + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), last), 0).r;
+            inside = abs(other - resolved) < EDGE_APART / EDGE_RANGE;
+        }
+        if (inside) {
+            near = resolvedBlocks(resolved);
+            return false;
+        }
+    }
+    float around[9];
     for (int i = 0; i < 9; i++) {
-        if (i == 4) continue;
+        if (i == 4) {
+            around[i] = here;
+            continue;
+        }
         vec2 offset = vec2(float(i % 3) - 1.0, float(i / 3) - 1.0) * pixel;
         float d = depthDistance(clamp(uv + offset, 0.5 * pixel, 1.0 - 0.5 * pixel), ndc + 2.0 * offset);
+        around[i] = d;
         near = min(near, d);
         far = max(far, d);
     }
@@ -173,15 +234,32 @@ bool sceneEdge(vec2 uv, vec2 ndc, out float near, out float far, out float nearS
         near = resolvedBlocks(resolved);
         return false;
     }
+    edgeFar = 0;
+    edgeNear = 0;
+    for (int i = 0; i < 9; i++) {
+        if (i == 4) continue;
+        float code = resolvedCode(around[i]);
+        if (code > farCode - same) edgeFar |= 1 << i;
+        if (code < nearCode + same) edgeNear |= 1 << i;
+    }
     float share = clamp((farCode - resolved) / (farCode - nearCode), 0.0, 1.0);
-    // The image on an edge pixel is the pack's blend of the near surface with what it drew behind it, its sky
-    // where an effect is the first thing there. Left in by the near surface's full share, that sky is a light
-    // rim around terrain in front of a dark effect; the square leaves a little over half of it at most. In
-    // front of a light effect the square does harm instead: a vine or hanging grass, all holes and strands a
-    // pixel wide, has a share of about a half on every pixel, and with a quarter it was three quarters mist,
-    // a pale ghost of itself, whenever the pack's distance was not settled on single strands: while the
-    // camera moved and for a second after. Such an effect takes the share as it is.
+    // A settled pixel's own surface is where the pack has it.
+    if (settled) {
+        if (share > 0.5) near = resolvedBlocks(resolved);
+        else far = resolvedBlocks(resolved);
+    }
+    share = imageShare(uv, share);
+    // A light effect behind thin plants favours them (uEdgePower below 1): a vine or hanging grass, all holes
+    // and strands a pixel wide, has a share of about a half on every pixel whenever the pack's distance is not
+    // settled on single strands, while the camera moves and for a second after, and the light effect laid over
+    // the far half made it a pale ghost of itself. The light rim that the share was once squared against is
+    // gone since the pixel is taken apart (edgeOnImage), so every other effect takes the share as it is.
     nearShare = pow(share, uEdgePower);
+    if (nearShare > 0.998) return false;
+    if (nearShare < 0.002) {
+        near = far;
+        return false;
+    }
     return true;
 }
 
@@ -215,6 +293,31 @@ bool halfCovers(vec2 uv, vec2 ndc) {
         return lowMatches(uv, min(far, 1.0e5)) && lowMatches(uv, min(near, 1.0e5));
     }
     return lowMatches(uv, min(near, 1.0e5));
+}
+
+/**
+ * The finished colour of an edge pixel that sceneEdge() found, from the effect over its near surface
+ * (`nearSeen`) and over its far one (`farSeen`), both premultiplied, and the near one's share of the pixel.
+ *
+ * The world image on such a pixel is the pack's blend of the near surface with what it drew behind it: its
+ * sky, where an effect is the first thing there. The effect belongs in front of only the far part. Laid over
+ * the whole blend by the far share, the sky stayed in by the near share: a light rim around every block in
+ * front of a dark effect, which the void under the Sky Islands showed along every island. The pixel is taken
+ * apart instead. What the pack drew behind is the image on the neighbours that are the far surface (uBehind
+ * holds the image as it was before this effect), the near surface is what is left once that much of it is
+ * taken out, and each is put under its own result and the two mixed again, in light, as the pack blends.
+ * Where neither result holds anything, the pixel comes out as the image had it, whatever the share.
+ */
+vec4 edgeOnImage(vec2 uv, vec4 nearSeen, vec4 farSeen, float share) {
+    ivec2 pixel = ivec2(uv * vec2(textureSize(uBehind, 0)));
+    vec4 behind = behindAround(pixel, edgeFar);
+    if (behind.w < 0.5) return mix(farSeen, nearSeen, share);
+    vec3 behindLight = imageToLight(behind.rgb);
+    vec3 hereLight = imageToLight(texelFetch(uBehind, pixel, 0).rgb);
+    vec3 nearLight = max(hereLight - (1.0 - share) * behindLight, vec3(0.0)) / max(share, 1.0e-3);
+    vec3 nearColour = nearSeen.rgb + lightToImage(nearLight) * (1.0 - nearSeen.a);
+    vec3 farColour = farSeen.rgb + behind.rgb * (1.0 - farSeen.a);
+    return vec4(lightToImage(mix(imageToLight(farColour), imageToLight(nearColour), share)), 1.0);
 }
 
 /**

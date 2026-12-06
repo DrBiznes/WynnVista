@@ -1,17 +1,17 @@
 #version 330 core
 
-// The void under the Sky Islands: clumps of cloud, each a few large cuboids run into each other, after the cloud
-// models that launch the player between the islands but a little translucent, a thin haze around them, and below them a dark void with
-// a few fallen islands and a rare nebula. The cuboids sit in the columns of two lattices the view ray walks
-// column by column, so every edge is exact; the haze is worked out exactly along the ray.
+// The square clouds over the Sky Islands void: clumps of cloud, each a few large cuboids run into each other,
+// after the cloud models that launch the player between the islands but a little translucent. A pass of their
+// own, drawn over the void (sky_islands_void.fsh) and switched by its "Clouds" option. The cuboids sit in the
+// columns of two lattices the view ray walks column by column, so every edge is exact.
 
 #include "scene.glsl"
 
-#include "sky_islands_void_shape.glsl"
+#include "sky_islands_void_clouds_shape.glsl"
 
-#include "sky_islands_void_lattice.glsl"
+#include "sky_islands_void_clouds_lattice.glsl"
 
-uniform sampler2D uBake;        // the cover of each column of both lattices, from sky_islands_void_bake.fsh
+uniform sampler2D uBake;        // the cover of each column of both lattices, from sky_islands_void_clouds_bake.fsh
 
 layout(location = 0) out vec4 fragColor;       // premultiplied colour and opacity
 layout(location = 1) out float fragDistance;   // terrain distance, for the half-resolution path
@@ -26,9 +26,6 @@ const float CLEAR_FAR = 5.0;            // and where one is whole
 const int MAX_CELLS = 96;               // columns looked at per lattice: the 520 blocks the clumps show to, on a diagonal
 const float SUN_FACING = 1.5;           // under a shader pack, the sun's light on a face turned straight to it, against its even share
 
-const float NEBULA_SHADES = 5.0;        // steps of brightness a nebula's clouds are drawn in
-const float NEBULA_STARS = 0.03;        // share of a nebula's squares that hold a star
-const float ISLE_CELL[ISLES] = float[](4.0, 4.0, 8.0);          // side of one square of a layer's islands
 
 vec3 gathered = vec3(0.0);      // premultiplied colour of what the ray has met, front to back
 float through = 1.0;            // how much still shows through it
@@ -220,90 +217,6 @@ void cloudSea(vec3 dir, float from, float to, vec3 lit) {
     }
 }
 
-/** The noise value of one square of a layer of fallen islands; land where it is above ISLE_COVER. */
-float isle(vec2 xz, int layer) {
-    float size = ISLE_CELL[layer];
-    return isleField((floor(xz / size) + 0.5) * size / PERIOD, layer);
-}
-
-/**
- * The few islands that fell, t along the ray where it leaves the box: xyz is an island's colour and w how
- * much of it shows, 0 where the ray meets none. They lie in layers ever further down, so they slide against
- * each other as the camera moves, and a deeper layer shows less through the dark, the last one barely. A layer
- * is land where its noise is high, which is seldom; the same noise read further down the ray with a higher
- * threshold is the island's darker side, so it narrows downward.
- */
-vec4 fallenIsles(vec3 dir, float t, vec3 lit) {
-    float slope = -1.0 / dir.y;
-    vec2 at = dir.xz * t + uNoiseOrigin;
-    vec2 run = dir.xz * slope;
-    for (int k = 0; k < ISLES; k++) {
-        float depth = ISLE_DEPTH[k];
-        float shows = ISLE_SHOWS[k] * exp(-MURK * depth * slope);
-        // Towards the horizon this layer and those under it do not show through the dark.
-        if (shows < 0.01) break;
-        // Daylight reaches less far down than the eye does.
-        vec3 stone = STONE * (lit * 0.5 * exp(-depth / 200.0) + 0.06);
-        float land = isle(at + run * depth, k);
-        if (land >= ISLE_COVER) return vec4(stone * (land >= ISLE_COVER + 0.03 ? 1.0 : 0.82), shows);
-        if (isle(at + run * depth * (1.0 + ISLE_THICK), k) >= ISLE_COVER + 0.04) return vec4(stone * 0.5, shows);
-    }
-    return vec4(0.0);
-}
-
-/** A cloud's density for noise value n, none below `from` and all 0.3 above, in the steps of pixel art. */
-float nebulaCloud(float n, float from) {
-    return floor(smoothstep(from, from + 0.3, n) * NEBULA_SHADES + 0.5) / NEBULA_SHADES;
-}
-
-/**
- * The void where the ray leaves the box through its floor, t along the ray: dark, and in a few places a
- * nebula. Where one is comes from a slow noise field that changes with time, so nebulae are rare and fade in
- * and out, and everything about them drifts slowly across the void as one. A second field gives the place its
- * shades, so no two look alike and one changes shade across its width. Inside, two clouds of four noise octaves bent
- * by more noise, a third colour along bright filaments, and stars, all in square pixels and a few steps of
- * brightness. It is looked up far below the plane, so it barely moves as the camera does and dims at a slant.
- * A rare square outside the nebulae holds the glint of a crystal. In front of all of it lie a few fallen islands.
- */
-vec3 depths(vec3 dir, float t, vec3 lit) {
-    float slope = -1.0 / dir.y;         // blocks of ray per block of descent
-    vec2 still = dir.xz * (t + slope * NEBULA_DEPTH) + uNoiseOrigin;
-    float seen = exp(-MURK * NEBULA_DEPTH * slope) * (0.55 + 0.45 * uGlow);
-    vec3 colour = DARK;
-    // The squares drift with the nebulae, so a nebula slides as a whole and nothing in it crawls or flickers.
-    vec2 at = still + uPhase * PERIOD * vec2(0.0, 1.0);
-    vec2 pixel = floor(at / NEBULA_CELL);
-    vec2 centre = (pixel + 0.5) * NEBULA_CELL / PERIOD;
-    // Towards the horizon no nebula shows through the dark, so it is not looked up there.
-    float nebula = seen < 0.001 ? 0.0 : smoothstep(NEBULA_RARE, NEBULA_RARE + 0.12, noise(vec3(centre, uPhase)));
-    if (nebula > 0.0) {
-        float tone = (noise(vec3(centre * 2.0 + 0.19, 0.45)) - 0.3) / 0.4;
-        float turn = 6.2832 * noise(vec3(centre * 2.0, 0.77));
-        vec2 bent = centre + NEBULA_WARP * vec2(cos(turn), sin(turn));
-        float one = nebulaCloud(fbm(vec3(bent * 2.0, 0.21), 4), 0.42);
-        float two = nebulaCloud(fbm(vec3(bent * 3.0 + 0.43, 0.57), 4), 0.47);
-        float thread = 1.0 - abs(2.0 * noise(vec3(bent * 8.0, 0.89)) - 1.0);
-        thread = step(0.86, thread) * max(one, two);
-        vec3 glow = nebulaHue(tone) * 0.55 * one + nebulaHue(fract(tone + 0.3)) * 0.45 * two;
-        glow = mix(glow, mix(nebulaHue(fract(tone + 0.6)), vec3(0.86, 0.82, 1.0), 0.4) * 0.75, thread * 0.8);
-        // A star fills its square and is brighter inside the clouds.
-        vec3 random = hash3(vec3(mod(pixel, PERIOD / NEBULA_CELL), 2.0));
-        if (random.x < NEBULA_STARS) {
-            float twinkle = 0.6 + 0.4 * sin(6.2832 * (uPhase * 64.0 + random.y));
-            glow += vec3(0.74, 0.72, 0.98) * twinkle * (0.25 + 0.75 * max(one, two));
-        }
-        colour += glow * nebula * NEBULA_STRENGTH * seen;
-    }
-    vec2 square = floor(still / CRYSTAL_CELL);
-    if (textureLod(uNoise, vec3((square + 0.5) / NOISE_SIZE, 9.5 / NOISE_SIZE), 0.0).r < CRYSTAL_SHARE) {
-        float pulse = 0.6 + 0.4 * sin(6.2832 * (uPhase * 160.0 + hash3(vec3(square, 1.0)).x));
-        colour += vec3(0.62, 0.42, 0.95) * 0.5 * pulse * seen * (1.0 - nebula);
-    }
-    // The islands are above all of that and fade into it.
-    vec4 fallen = fallenIsles(dir, t, lit);
-    return mix(colour, fallen.rgb, fallen.a);
-}
-
 /** One pixel, marched up to sceneDistance(); main() is in effect_main.glsl. */
 void effect() {
     // An edge pixel is marched twice.
@@ -317,51 +230,21 @@ void effect() {
     // Pixels without the effect write zero rather than discarding: the half-resolution path needs their distance.
     fragColor = vec4(0.0);
     fragDistance = sceneDistance(uv, ndc);
+    if (abs(dir.y) <= 1.0e-4) return;
     vec2 span = boxSpan(dir);
-    float end = rayEnd(dir, span.y, fragDistance);
+    float end = min(span.y, fragDistance);
     if (end <= span.x) return;
 
-    // By day the cloud is lit by the sky and sun; the haze below it is a dim violet.
-    vec3 pale;
-    vec3 dusk;
-    vec3 lit = cloudLight(pale, dusk);
-
-    // The cloud, within the slab of heights that can hold it.
-    if (uClouds > 0.5 && abs(dir.y) > 1.0e-4) {
-        float a = (uLevels.y - CELL) / dir.y;
-        float b = (uLevels.y + float(LAYERS) * CELL) / dir.y;
-        float from = max(min(a, b), span.x);
-        // No cloud shows beyond CELLS_FAR, so the lattices are not walked there.
-        float to = cloudEnd(dir, min(min(max(a, b), end), CELLS_FAR));
-        if (to > from) cloudSea(dir, from, to, lit);
-    }
-    // The haze in front of the cloud is laid over it; without cloud, all of the haze is in front.
-    float front = first < 0.0 ? end : first;
-
-    // Through the cloud show the haze behind it and, where the ray leaves the box through its floor before
-    // meeting terrain, the void.
-    if (through >= 0.03) {
-        vec4 behind = vec4(0.0);
-        float floorAt = dir.y < 0.0 ? uLevels.x / dir.y : INF;
-        if (floorAt > 0.0 && floorAt <= end * 1.0001 + 0.01) {
-            behind = vec4(depths(dir, floorAt, lit), 1.0);
-            if (first < 0.0) first = floorAt;
-        }
-        if (front < end) {
-            vec4 beyond = hazeAlong(dir, front, end, pale, dusk);
-            behind = vec4(beyond.rgb * beyond.a + behind.rgb * (1.0 - beyond.a), 1.0 - (1.0 - behind.a) * (1.0 - beyond.a));
-        }
-        gathered += through * behind.rgb;
-        through *= 1.0 - behind.a;
-    }
-
-    // Towards the horizon the haze is all there is, and the void is seen through a veil of it.
-    vec4 haze = hazeAlong(dir, span.x, front, pale, dusk);
-    vec3 colour = haze.rgb * haze.a + gathered * (1.0 - haze.a);
-    float alpha = 1.0 - through * (1.0 - haze.a);
-    if (alpha < 0.004) return;
-    if (first < 0.0) first = hazeFront(dir, span.x, end);
-    fragColor = finished(vec4(colour, alpha), first, uv, ndc, dir);
+    // Within the slab of heights that can hold the cloud; none shows beyond CELLS_FAR, so the lattices are not
+    // walked there.
+    float a = (uLevels.y - CELL) / dir.y;
+    float b = (uLevels.y + float(LAYERS) * CELL) / dir.y;
+    float from = max(min(a, b), span.x);
+    float to = cloudEnd(dir, min(min(max(a, b), end), CELLS_FAR));
+    if (to <= from) return;
+    cloudSea(dir, from, to, cloudLight());
+    if (first < 0.0) return;
+    fragColor = finished(vec4(gathered, 1.0 - through), first, uv, ndc, dir);
 }
 
 #include "effect_main.glsl"

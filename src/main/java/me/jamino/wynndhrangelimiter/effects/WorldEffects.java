@@ -96,6 +96,12 @@ public final class WorldEffects {
     /** For the profile: the pixels the last second pass of a half-resolution effect marched. */
     private static int secondPassPixels = -1;
     private static int secondPassQuery;
+    /** A copy of the world image under the effect about to be drawn, for its edge pixels ({@link #copyBehind}). */
+    private static int behindFramebuffer;
+    private static int behindTexture;
+    private static int behindWidth;
+    private static int behindHeight;
+    private static int behindFormat;
     /**
      * Internal format of the buffer in which a shader pack keeps the distance to its scene resolved over
      * frames ({@link FogModel#resolvedDistanceBuffer}): one 16-bit channel.
@@ -133,6 +139,8 @@ public final class WorldEffects {
     private static final int BAKE_UNIT = 15;
     /** Texture unit of a shader pack's light card while an effect is marched; the upsample pass has it otherwise. */
     private static final int LIGHT_CARD_UNIT = 4;
+    /** Texture unit of the copy of the world image under an effect while it is drawn with steady edges. */
+    private static final int BEHIND_UNIT = 16;
     /** Each effect's bake ({@link WorldEffect#bake}) by effect id; only for an effect whose bake shader linked. */
     private static final Map<String, Baked> BAKED = new HashMap<>();
     private static String loggedState = "";
@@ -182,11 +190,11 @@ public final class WorldEffects {
      * the modelled fog with the part of the world its table covers (see {@link EffectFog#model}), or null,
      * whether a shader pack's clouds are bound in place of a cloud layer, whether the effects read their
      * fog probes this frame, and whether a shader pack's resolved scene distance is bound, with which effects
-     * are steadied along terrain edges.
+     * are steadied along terrain edges, and the world image's texture.
      */
     private record Scene(Matrix4f forward, Matrix4f inverse, LodDepth.Layer lod, CloudLayer.Layer clouds,
                          float cloudHeight, float cameraY, FogModel fog, BiomeFog biomeFog, FogTable.Range fogRange,
-                         boolean packClouds, boolean probes, boolean edges, int lightCard) {}
+                         boolean packClouds, boolean probes, boolean edges, int lightCard, int color) {}
 
     /**
      * One effect's readings of the world image, side by side in a small texture: the fog measurement, then the
@@ -207,6 +215,8 @@ public final class WorldEffects {
         int texture;
         int width;
         int height;
+        boolean colour;
+        int slice;      // the next slice of a sliced bake to draw, -1 for all of it
     }
 
     /** Called once the world image is complete. The matrices are the ones vanilla terrain was drawn with. */
@@ -368,7 +378,7 @@ public final class WorldEffects {
         Scene scene = new Scene(viewProjection, new Matrix4f(viewProjection).invert(), lod, clouds, cloudHeight,
                 (float) frame.cameraY(), fog, biomeFog,
                 FogTable.range(frame.cameraX(), frame.cameraZ(), boxes), packTextures != null, probes,
-                resolvedDistance != 0, lightCard);
+                resolvedDistance != 0, lightCard, color);
 
         GlState saved = GlState.capture();
         try {
@@ -498,6 +508,8 @@ public final class WorldEffects {
         int targetWidth = half ? (width + 1) / 2 : width;
         int targetHeight = half ? (height + 1) / 2 : height;
 
+        // An edge pixel is taken apart into its two surfaces from the image as it is before this effect.
+        if (scene.edges() && !mirror) copyBehind(scene.color(), width, height, x0, y0, x1, y1);
         program.use();
         setScene(program, scene, targetWidth, targetHeight);
         // A reflection is cut off by what the reflected ray meets, and a half-resolution march is put on the
@@ -604,6 +616,7 @@ public final class WorldEffects {
         program.set("uLightCard", LIGHT_CARD_UNIT);
         program.set("uLightCardOn", 0f);
         program.set("uFixup", 0f);
+        program.set("uBehind", BEHIND_UNIT);
     }
 
     /**
@@ -871,6 +884,57 @@ public final class WorldEffects {
         GL11C.glPixelStorei(GL11C.GL_UNPACK_SKIP_ROWS, 0);
         GL11C.glPixelStorei(GL12C.GL_UNPACK_IMAGE_HEIGHT, 0);
         GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_IMAGES, 0);
+    }
+
+    /**
+     * Copies the world image under {@code x0..x1, y0..y1}, and the pixel around it, into a texture of its own
+     * and binds that on {@link #BEHIND_UNIT}: the effect's edge pixels read the image as it was before the
+     * effect, around themselves ({@code edgeOnImage()} in {@code scene.glsl}), and cannot read the image they
+     * are drawn into. Leaves the world image's framebuffer bound.
+     */
+    private static void copyBehind(int color, int width, int height, int x0, int y0, int x1, int y1) {
+        int format = textureFormat(color);
+        if (behindFramebuffer == 0) {
+            behindFramebuffer = GL30C.glGenFramebuffers();
+            behindTexture = GL11C.glGenTextures();
+        }
+        if (width != behindWidth || height != behindHeight || format != behindFormat) {
+            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + BEHIND_UNIT);
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, behindTexture);
+            GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
+            resetUnpack();
+            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, format, width, height, 0, GL11C.GL_RGBA,
+                    GL11C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+            GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, behindFramebuffer);
+            GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
+                    behindTexture, 0);
+            behindWidth = width;
+            behindHeight = height;
+            behindFormat = format;
+        }
+        int cx0 = Math.max(0, x0 - 1);
+        int cy0 = Math.max(0, y0 - 1);
+        int cx1 = Math.min(width, x1 + 1);
+        int cy1 = Math.min(height, y1 + 1);
+        GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, framebuffer);
+        GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, behindFramebuffer);
+        GL30C.glBlitFramebuffer(cx0, cy0, cx1, cy1, cx0, cy0, cx1, cy1, GL11C.GL_COLOR_BUFFER_BIT, GL11C.GL_NEAREST);
+        GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
+        GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
+        bind(BEHIND_UNIT, GL11C.GL_TEXTURE_2D, behindTexture);
+    }
+
+    /** Internal format of a 2D texture. */
+    private static int textureFormat(int texture) {
+        int active = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + BEHIND_UNIT);
+        int bound = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+        int format = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, bound);
+        GL13C.glActiveTexture(active);
+        return format;
     }
 
     /**
@@ -1161,19 +1225,30 @@ public final class WorldEffects {
         EffectProgram program = program(effect, bake.shader());
         if (program == null) return;
         Baked baked = BAKED.computeIfAbsent(effect.id(), id -> new Baked());
-        if (baked.framebuffer == 0 || baked.width != bake.width() || baked.height != bake.height()) {
-            createBake(baked, bake.width(), bake.height());
+        if (baked.framebuffer == 0 || baked.width != bake.width() || baked.height != bake.height()
+                || baked.colour != bake.colour()) {
+            createBake(baked, bake.width(), bake.height(), bake.colour());
+            baked.slice = -1;
         }
         GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, baked.framebuffer);
         GL11C.glViewport(0, 0, bake.width(), bake.height());
         program.use();
         program.set("uNoise", 2);
         effect.upload(program, frame);
+        boolean sliced = bake.slices() > 1 && baked.slice >= 0;
+        if (sliced) {
+            int from = bake.height() * baked.slice / bake.slices();
+            int to = bake.height() * (baked.slice + 1) / bake.slices();
+            GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
+            GL11C.glScissor(0, from, bake.width(), to - from);
+        }
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        if (sliced) GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+        baked.slice = bake.slices() > 1 ? (baked.slice + 1) % bake.slices() : -1;
         EffectProfile.mark(effect.id() + " bake");
     }
 
-    private static void createBake(Baked baked, int width, int height) {
+    private static void createBake(Baked baked, int width, int height, boolean colour) {
         if (baked.framebuffer == 0) {
             baked.framebuffer = GL30C.glGenFramebuffers();
             baked.texture = GL11C.glGenTextures();
@@ -1182,9 +1257,9 @@ public final class WorldEffects {
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, baked.texture);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
         resetUnpack();
-        // Full floats: the shader then reads exactly what the bake worked out.
-        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA32F, width, height, 0, GL11C.GL_RGBA,
-                GL11C.GL_FLOAT, (ByteBuffer) null);
+        // Full floats: the shader then reads exactly what the bake worked out. Colours need no more than 8 bits.
+        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, colour ? GL11C.GL_RGBA8 : GL30C.GL_RGBA32F, width, height, 0,
+                GL11C.GL_RGBA, colour ? GL11C.GL_UNSIGNED_BYTE : GL11C.GL_FLOAT, (ByteBuffer) null);
         GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, baked.framebuffer);
         GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D,
                 baked.texture, 0);
@@ -1193,6 +1268,7 @@ public final class WorldEffects {
         }
         baked.width = width;
         baked.height = height;
+        baked.colour = colour;
     }
 
     /**
@@ -1323,13 +1399,13 @@ public final class WorldEffects {
                 GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D,
                 GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D,
                 GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D,
-                GL11C.GL_TEXTURE_2D};
+                GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_2D};
         private static final int[] BINDINGS = {GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D,
                 GL12C.GL_TEXTURE_BINDING_3D, GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D,
                 GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D,
                 GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D,
                 GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D,
-                GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D};
+                GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D, GL11C.GL_TEXTURE_BINDING_2D};
         private static final int[] PIXEL_STORE = {GL11C.GL_UNPACK_ALIGNMENT, GL11C.GL_UNPACK_ROW_LENGTH,
                 GL11C.GL_UNPACK_SKIP_PIXELS, GL11C.GL_UNPACK_SKIP_ROWS, GL12C.GL_UNPACK_IMAGE_HEIGHT,
                 GL12C.GL_UNPACK_SKIP_IMAGES};

@@ -83,7 +83,7 @@ void main() {
     if (uEdges < 0.5) {
         fragColor = marched(uv, min(sceneDistance(uv, ndc), 1.0e5));
     } else if (sceneEdge(uv, ndc, near, far, nearShare)) {
-        fragColor = mix(marched(uv, min(far, 1.0e5)), marched(uv, min(near, 1.0e5)), nearShare);
+        fragColor = edgeOnImage(uv, marched(uv, min(near, 1.0e5)), marched(uv, min(far, 1.0e5)), nearShare);
     } else {
         fragColor = marched(uv, min(near, 1.0e5));
     }

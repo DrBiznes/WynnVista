@@ -22,6 +22,12 @@ public interface WorldEffect {
      */
     default List<EffectOption> options() { return List.of(); }
 
+    /**
+     * Whether the effect has its own switch on its area's config tab; false for a pass that belongs to another
+     * effect and is switched by that one's options.
+     */
+    default boolean listed() { return true; }
+
     /** Whether the effect has anything to draw with its options as they are; false skips it altogether. */
     default boolean hasContent() { return true; }
 
@@ -40,11 +46,12 @@ public interface WorldEffect {
 
     /**
      * The power to which the near surface's share of an edge pixel is raised under a shader pack that tells the
-     * shares ({@code sceneEdge()} in {@code scene.glsl}): 2 for an effect darker than the sky behind it, which
-     * would otherwise leave a light rim around the terrain in front of it, 1 for a light effect, which the
-     * square lays over thin plants in front of it.
+     * shares ({@code sceneEdge()} in {@code scene.glsl}): 1, the share as the image shows it, or below 1 for a
+     * light effect that would otherwise lie over thin plants in front of it as a pale veil. It was 2 for every
+     * other effect, against a light rim around terrain in front of a dark one, until edge pixels were taken
+     * apart ({@code edgeOnImage()}), which leaves no rim.
      */
-    default float edgeSharePower() { return 2; }
+    default float edgeSharePower() { return 1; }
 
     /**
      * Terrain map this effect reads as {@code uTerrainMap}: a PNG under
@@ -96,11 +103,17 @@ public interface WorldEffect {
     void upload(EffectProgram program, EffectFrame frame);
 
     /**
-     * A bake: a fragment shader under {@code assets/wynnvista/shaders/effects/} drawn over a float RGBA texture
-     * of the given size. It gets the noise texture as {@code uNoise} and the effect's own uniforms from
-     * {@link #upload}, but none of the scene's.
+     * A bake: a fragment shader under {@code assets/wynnvista/shaders/effects/} drawn over an RGBA texture of the
+     * given size, of full floats, or of 8 bits a channel with {@code colour} for one that holds only colours. It
+     * gets the noise texture as {@code uNoise} and the effect's own uniforms from {@link #upload}, but none of
+     * the scene's. With {@code slices} above 1 only that share of its rows is drawn each frame, in turn, for a bake
+     * that changes too slowly for that to be seen; the whole of it is drawn the first time.
      */
-    record Bake(String shader, int width, int height) {}
+    record Bake(String shader, int width, int height, boolean colour, int slices) {
+        public Bake(String shader, int width, int height) {
+            this(shader, width, height, false, 1);
+        }
+    }
 
     record Bounds(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         /** Blocks from a position to the box; 0 inside it. */
