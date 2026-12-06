@@ -6,8 +6,8 @@
 // lookups without a seam. The gas, the veil and the banks swirl and mix slowly over time, like paint. Two things
 // keep that smooth: their noise is blended from one slice of time to the next here, at full precision, not by the
 // texture filter's 256 steps; and a pixel that the edge of a flat band passes over fades from the one shade to
-// the next over a short stretch of the noise instead of flicking. The field, the few bright stars and the galaxy
-// and the islands keep their shapes.
+// the next over a short stretch of the noise instead of flicking. The few bright stars, the galaxy and the
+// islands keep their shapes.
 
 #include "scene.glsl"
 
@@ -47,6 +47,14 @@ const float ISLE_SHARE[ISLES] = float[](0.12, 0.15, 0.18);  // share of them tha
 const float DEBRIS = 0.012;             // share of 3-pixel squares around an island that hold a loose rock
 const float ISLE_REACH = 2.05;          // radii of an island past which nothing of it lies: rocks to 1.6 plus the crag's 0.45
 const float SOFT = 0.3;                 // share of a band, at its end, over which a pixel fades to the next shade
+// Whole repeats of the noise in time per cycle of the phase, so its wrap is not seen. At 1 the largest swirls of
+// the gas took about 50 seconds to change and the sky looked still; at these the gas rolls like a lava lamp, its
+// biggest blobs reshaping over some 8 seconds and its fine threads over one or two.
+const float GAS_FLOW = 6.0;             // the gas, and the warp that bends it
+const float VEIL_FLOW = 4.0;            // the veil's wisps, which also drift as a whole (layerDrift)
+const float FIELD_FLOW = 3.0;           // the dark field under the gas, slower and larger
+const float FIELD_WARP = 0.07;          // share of a layer the field's warps carry it, each of the two
+const float FIELD_SOFT = 0.14;          // share of a field shade, at its end, over which a pixel fades to the next
 
 /**
  * Smooth noise over a layer, which tiles: p is the place in its repeat, 0..1, `scale` whole repeats of the noise.
@@ -104,6 +112,32 @@ float softLevel(float v, float from, float to, float steps) {
     return min(band + smoothstep(1.0 - SOFT, 1.0, x - band), steps - 1.0);
 }
 
+/**
+ * softLevel with its own share of the band to fade over: narrower than SOFT gives the crisper edge of globs that
+ * do not mix.
+ */
+float edgeLevel(float v, float from, float to, float steps, float soft) {
+    float x = clamp((v - from) / (to - from), 0.0, 0.9999) * steps;
+    float band = floor(x);
+    return min(band + smoothstep(1.0 - soft, 1.0, x - band), steps - 1.0);
+}
+
+/**
+ * The dark field: four shades from indigo to purple in globs, like oil and water that will not mix, stirred
+ * slowly. Its noise is warped twice by noise that flows itself, so the globs are drawn out, folded round each
+ * other and pinched apart instead of only swelling in place; each glob keeps a crisp edge.
+ */
+vec3 fieldAt(vec2 p) {
+    float time = FIELD_FLOW * uPhase;
+    vec2 one = vec2(flowFbm(p, 1.0, 0.13 + time, 3), flowFbm(p + 0.41, 1.0, 0.52 + time, 3)) - 0.5;
+    vec2 q = p + FIELD_WARP * one;
+    vec2 two = vec2(flowFbm(q + 0.17, 1.0, 0.77 + time, 3), flowFbm(q + 0.63, 1.0, 0.35 + time, 3)) - 0.5;
+    float field = flowFbm(q + FIELD_WARP * two, 1.0, 0.91 + time, 3);
+    float level = edgeLevel(field, 0.36, 0.64, 4.0, FIELD_SOFT);
+    int low = int(level);
+    return mix(FIELD[low], FIELD[min(low + 1, 3)], level - float(low));
+}
+
 /** The gas's shade at a level of softLevel(), 0 for none: the field shows there. */
 vec3 gasShade(int level, vec3 field) {
     return level == 0 ? field : GAS[level - 1];
@@ -145,14 +179,14 @@ vec4 galaxy(vec2 d, vec3 look) {
 
 /** The deep sky at one of its pixels. */
 vec3 deepSky(ivec2 texel, vec2 p) {
-    // The field: dark, in four flat shades that drift slowly from indigo to purple across the sky.
-    float field = layerFbm(p, 1.0, 0.13, 3) * 0.75 + layerNoise(p, 1.0, 0.71) * 0.25;
-    vec3 colour = FIELD[int(bands(field, 0.30, 0.70, 4.0) * 3.0 + 0.5)];
+    vec3 colour = fieldAt(p);
 
     // The gas: a swirl of noise bent by noise, only where a slower noise lets it be, in five bands.
-    vec2 bend = vec2(layerFbm(p, 1.0, 0.27, 3), layerFbm(p + 0.37, 1.0, 0.61, 3)) - 0.5;
+    // The warp flows too, so the blobs are carried round each other instead of only changing shape in place.
+    float time = GAS_FLOW * uPhase;
+    vec2 bend = vec2(flowFbm(p, 1.0, 0.27 + time, 3), flowFbm(p + 0.37, 1.0, 0.61 + time, 3)) - 0.5;
     vec2 bent = p + 0.03 * bend;
-    float swirl = flowFbm(bent, 1.0, 0.43 + uPhase, 4);
+    float swirl = flowFbm(bent, 1.0, 0.43 + time, 4);
     float where = smoothstep(0.50, 0.64, layerFbm(p, 1.0, 0.83, 2));
     float gas = swirl * where;
     float level = softLevel(gas, 0.36, 0.66, 6.0);
@@ -160,7 +194,7 @@ vec3 deepSky(ivec2 texel, vec2 p) {
     vec3 ground = colour;
     colour = mix(gasShade(low, ground), gasShade(min(low + 1, 5), ground), level - float(low));
     // Bright threads wind through the thick of it, along the ridges of a finer swirl, and fade in and out.
-    float ridge = 1.0 - abs(2.0 * flowFbm(bent + 0.11, 2.0, 0.29 + uPhase, 3) - 1.0);
+    float ridge = 1.0 - abs(2.0 * flowFbm(bent + 0.11, 2.0, 0.29 + time, 3) - 1.0);
     float thick = smoothstep(1.7, 2.3, level);
     colour = mix(colour, GAS[3], smoothstep(0.92, 0.935, ridge) * thick);
     colour = mix(colour, GAS[4], smoothstep(0.96, 0.975, ridge) * thick);
@@ -181,7 +215,7 @@ vec3 deepSky(ivec2 texel, vec2 p) {
 /** The veil: pale wisps of gas along the ridges of a noise, seen through. */
 vec4 veil(vec2 p) {
     vec2 bend = vec2(layerFbm(p, 1.0, 0.19, 3), layerFbm(p + 0.53, 1.0, 0.47, 3)) - 0.5;
-    float ridge = 1.0 - abs(2.0 * flowFbm(p + 0.03 * bend, 1.0, 0.91 + uPhase, 3) - 1.0);
+    float ridge = 1.0 - abs(2.0 * flowFbm(p + 0.03 * bend, 1.0, 0.91 + VEIL_FLOW * uPhase, 3) - 1.0);
     float where = smoothstep(0.45, 0.65, layerFbm(p, 1.0, 0.37, 3));
     float level = softLevel(ridge * where, 0.62, 0.92, 4.0) / 3.0;
     vec3 colour = mix(vec3(0.459, 0.443, 0.800), vec3(0.729, 0.706, 0.957), level);
