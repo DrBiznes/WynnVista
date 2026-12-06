@@ -3,7 +3,7 @@
 ## 2.3.0
 
 **Added**
-- Mistwoods mist, with mistfalls over the walls.
+- Mistwoods mist, with mistfalls over the walls and mistpools on the ground beyond them.
 - Wynn-Photon: world effects use the shader's lighting. Needs Wynn-Photon 0.11.0.
 
 **Changed**
