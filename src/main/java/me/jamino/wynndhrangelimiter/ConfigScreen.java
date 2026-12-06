@@ -106,6 +106,7 @@ final class ConfigScreen {
                 .setTooltip(Text.literal(area.description() + ". Off: none of the effects below are drawn"))
                 .setSaveConsumer(value -> ModConfig.config.effectAreas.put(area.id(), value)).build());
         for (WorldEffect effect : area.effects()) {
+            if (!effect.listed()) continue;
             List<AbstractConfigListEntry> group = new ArrayList<>();
             group.add(entries.startBooleanToggle(Text.literal("Enabled"), ModConfig.effectEnabled(effect.id()))
                     .setDefaultValue(true)

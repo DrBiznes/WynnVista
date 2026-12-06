@@ -10,7 +10,6 @@
 #include "sky_islands_void_shape.glsl"
 
 uniform sampler2D uBake;        // the layers' pixel art, from sky_islands_void_bake.fsh
-uniform float uClouds;          // 1 to draw the two layers of cloud banks, 0 to leave them out
 
 layout(location = 0) out vec4 fragColor;       // premultiplied colour and opacity
 layout(location = 1) out float fragDistance;   // terrain distance, for the half-resolution path
@@ -202,10 +201,8 @@ void effect() {
     colour = over(colour, layerAt(1, dir, dirX, dirY));
     colour = over(colour, isleAt(1, dir, pixelAngle));
     colour = over(colour, isleAt(0, dir, pixelAngle));
-    if (uClouds > 0.5) {
-        colour = over(colour, layerAt(2, dir, dirX, dirY));
-        colour = over(colour, layerAt(3, dir, dirX, dirY));
-    }
+    colour = over(colour, layerAt(2, dir, dirX, dirY));
+    colour = over(colour, layerAt(3, dir, dirX, dirY));
     colour *= mix(DAY, 1.0, uGlow);
 
     // From inside the box the floor runs on to the horizon, and there goes into the sky with no line between them.

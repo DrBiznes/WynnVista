@@ -26,13 +26,10 @@ class SkyIslandsVoidTest {
         assertEquals(SkyIslandsVoid.SKY, effect.bake());
         assertFalse(effect.halfResolution(), "the art's pixels stay sharp");
         assertEquals(java.util.List.of(SkyIslandsVoid.CLOUDS), effect.options());
-        // The clouds switch leaves out the two layers of banks and nothing else.
-        assertTrue(shader.contains("uniform float uClouds;"));
-        int gate = shader.indexOf("if (uClouds > 0.5) {");
-        assertTrue(gate > 0 && shader.indexOf("layerAt(2, dir") > gate && shader.indexOf("layerAt(1, dir") < gate);
-        // and the bake leaves those layers empty instead of painting banks nobody sees.
-        assertTrue(bake.contains("uniform float uClouds;"));
-        assertTrue(bake.contains("else if ((layer == 2 || layer == 3) && uClouds < 0.5) fragColor = vec4(0.0);"));
+        // The cloud banks are part of the sky and always drawn; the clouds switch is for the square clouds.
+        assertFalse(shader.contains("uClouds") || bake.contains("uClouds"));
+        assertTrue(shader.contains("layerAt(2, dir") && shader.contains("layerAt(3, dir"));
+        assertTrue(bake.contains("else if (layer == 2) fragColor = banks("));
         // The bake and the shader agree on the layout: every layer stacked, a texel per pixel of the art.
         String shape = EffectProgram.source("sky_islands_void_shape.glsl");
         assertTrue(shader.contains(shape) && bake.contains(shape));
@@ -52,6 +49,28 @@ class SkyIslandsVoidTest {
             double repeat = SkyIslandsVoid.TEXELS * Double.parseDouble(cell.trim());
             assertEquals(0, SkyIslandsVoid.NOISE_PERIOD % repeat, cell);
         }
+    }
+
+    @Test
+    void squareCloudsAreAPassOfTheirOwnSwitchedByTheVoid() {
+        SkyIslandsVoidClouds clouds = new SkyIslandsVoidClouds();
+        // Drawn right after the void, over it, with no switch of its own on the config tab.
+        java.util.List<WorldEffect> sky = EffectAreas.SKY_ISLANDS.effects();
+        assertEquals(sky.indexOf(sky.stream().filter(e -> e instanceof SkyIslandsVoid).findFirst().orElseThrow()) + 1,
+                sky.indexOf(sky.stream().filter(e -> e instanceof SkyIslandsVoidClouds).findFirst().orElseThrow()));
+        assertFalse(clouds.listed());
+        assertEquals(SkyIslandsVoidClouds.COVER, clouds.bake());
+        assertFalse(clouds.halfResolution(), "the cuboids' edges stay sharp");
+        // Its bake and shader agree on the lattice, and the walk reads the bake.
+        String shader = EffectProgram.source(clouds.shader());
+        String bake = EffectProgram.source(SkyIslandsVoidClouds.COVER.shader());
+        String lattice = EffectProgram.source("sky_islands_void_clouds_lattice.glsl");
+        assertTrue(shader.contains(lattice) && bake.contains(lattice));
+        assertTrue(shader.contains("texelFetch(uBake"));
+        assertTrue(EffectProgram.source("sky_islands_void_clouds_shape.glsl")
+                .contains("const float PERIOD = " + (int) SkyIslandsVoidClouds.NOISE_PERIOD + ".0;"));
+        assertEquals(SkyIslandsVoidClouds.NOISE_PERIOD / 8, SkyIslandsVoidClouds.COVER.width());
+        assertTrue(clouds.bounds().minY() <= 0 && clouds.bounds().maxY() >= 20);
     }
 
     @Test

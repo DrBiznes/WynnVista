@@ -16,7 +16,7 @@ public final class EffectAreas {
 
     public static final EffectArea SKY_ISLANDS = new EffectArea("sky_islands", "Sky Islands",
             "Effects of the Sky Islands: the void under them and what rises through their air",
-            List.of(new SkyIslandsVoid(), new SkyIslandsAir()));
+            List.of(new SkyIslandsVoid(), new SkyIslandsVoidClouds(), new SkyIslandsAir()));
 
     private static final List<EffectArea> AREAS = List.of(WYNN_PLAINS, SKY_ISLANDS);
 

@@ -22,6 +22,12 @@ public interface WorldEffect {
      */
     default List<EffectOption> options() { return List.of(); }
 
+    /**
+     * Whether the effect has its own switch on its area's config tab; false for a pass that belongs to another
+     * effect and is switched by that one's options.
+     */
+    default boolean listed() { return true; }
+
     /** Whether the effect has anything to draw with its options as they are; false skips it altogether. */
     default boolean hasContent() { return true; }
 

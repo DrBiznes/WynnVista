@@ -1,7 +1,5 @@
 package me.jamino.wynndhrangelimiter.effects;
 
-import me.jamino.wynndhrangelimiter.ModConfig;
-
 import java.util.List;
 
 /**
@@ -82,10 +80,13 @@ public final class SkyIslandsVoid implements WorldEffect {
      */
     public static final Bake SKY = new Bake("sky_islands_void_bake.fsh", TEXELS, TEXELS * (LAYERS + 1), true, SLICES);
 
-    /** The two layers of cloud banks alone: without them the deep sky, its veil and the islands are still drawn. */
+    /**
+     * The square clouds floating over the void, a pass of their own ({@link SkyIslandsVoidClouds}): off, they are
+     * neither drawn nor baked. The cloud banks are part of the void's sky and are always drawn.
+     */
     public static final EffectOption.Toggle CLOUDS = new EffectOption.Toggle("clouds", "Clouds",
-            "The banks of cloud drifting through the void. Off: the night sky, its nebulae and the floating "
-                    + "islands are still drawn, without the clouds");
+            "The clumps of square cloud floating over the void, after the clouds that launch you between the "
+                    + "islands. Off: the night sky, its cloud banks and the floating islands are still drawn");
 
     private static final Bounds BOUNDS = new Bounds(MIN_X, ABYSS_Y, NORTH_Z, MAX_X, TOP_Y, SOUTH_Z);
 
@@ -138,7 +139,6 @@ public final class SkyIslandsVoid implements WorldEffect {
         program.set("uNoiseOrigin", wrap(frame.cameraX()), wrap(frame.cameraZ()));
         program.set("uPhase", phase(frame.worldTime(), frame.tickProgress()));
         program.set("uCloudPhase", cloudPhase(frame.worldTime(), frame.tickProgress()));
-        program.set("uClouds", ModConfig.effectToggle(ID, CLOUDS) ? 1f : 0f);
         program.set("uGlow", Math.max(0, Math.min(1, light.glow())));
     }
 
