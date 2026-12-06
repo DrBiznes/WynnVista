@@ -3,7 +3,7 @@
 //
 // Under a shader pack that tells how two surfaces share a pixel (sceneEdge() in scene.glsl), a pixel on the edge
 // of terrain is marched once for each and the two are mixed by their shares, and any other pixel is marched to
-// the distance the pack has resolved for it. Without such a pack every pixel is marched once, as the depth
+// the distance the pack has resolved for it. An edge pixel is written whole (edgeOnImage() in scene.glsl). Without such a pack every pixel is marched once, as the depth
 // buffers have it.
 
 void main() {
@@ -22,5 +22,5 @@ void main() {
     resetMarch();
     sceneOverride = far;
     effect();
-    fragColor = mix(fragColor, before, nearShare);
+    fragColor = edgeOnImage(uv, before, fragColor, nearShare);
 }

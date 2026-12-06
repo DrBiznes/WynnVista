@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+- Wynn-Photon: blocks in front of a world effect, such as islands and ships over the Sky Islands void, no longer have a thin bright outline of the pack's sky along their edges.
+
 ## 2.2.5
 
 **Fixed**
