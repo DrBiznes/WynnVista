@@ -1,11 +1,19 @@
 # Changelog
 
-## 2.3.0 (unreleased)
+## 2.3.0
+
+**Added**
+- Mistwoods mist, with mistfalls over the walls.
+- Wynn-Photon: world effects use the shader's lighting. Needs Wynn-Photon 0.11.0.
+
+**Changed**
+- New Sky Islands void: a new pixel-art style that I think looks a lot better. Replaces both old styles.
 
 **Fixed**
-- WynnIris: world effects such as the Mount Wynn smoke plume no longer show through the Mist Woods fog. They take on the fog as the terrain around them does, and are not drawn at all where the fog hides everything.
-- World effects such as the Mount Wynn smoke plume and the Roots of Corruption lava fog disappeared when seen through stained glass, ice or other see-through blocks, and through any glass under a shader pack. They now show through them, with or without shaders. Water still hides them, and the glass doesn't tint them yet.
-- Wynn-Photon: blocks in front of a world effect, such as islands and ships over the Sky Islands void, no longer have a thin bright outline of the pack's sky along their edges.
+- World effects are now hidden by the Mist Woods fog under WynnIris.
+- World effects disappeared behind glass, ice and other see-through blocks.
+- Thin bright outline on blocks in front of world effects (Wynn-Photon).
+- World effects cut off in front of real blocks (Voxy, no shader pack).
 
 ## 2.2.5
 
