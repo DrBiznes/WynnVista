@@ -23,10 +23,11 @@ class SkyIslandsVoidTest {
         SkyIslandsVoid effect = new SkyIslandsVoid();
         String shader = EffectProgram.source(effect.shader());
         String bake = EffectProgram.source(SkyIslandsVoid.SKY.shader());
-        assertEquals(SkyIslandsVoid.SKY, effect.bake());
+        assertEquals(SkyIslandsVoid.SKY, SkyIslandsVoid.sky(SkyIslandsVoid.ALL_ON));
         assertFalse(effect.halfResolution(), "the art's pixels stay sharp");
-        assertEquals(java.util.List.of(SkyIslandsVoid.CLOUDS), effect.options());
-        // The cloud banks are part of the sky and always drawn; the clouds switch is for the square clouds.
+        assertEquals(java.util.List.of(SkyIslandsVoid.GAS, SkyIslandsVoid.STARS, SkyIslandsVoid.VEIL,
+                SkyIslandsVoid.BANKS, SkyIslandsVoid.ISLANDS, SkyIslandsVoid.CLOUDS), effect.options());
+        // The clouds switch is for the square clouds, a pass of their own; the banks have a switch of their own.
         assertFalse(shader.contains("uClouds") || bake.contains("uClouds"));
         assertTrue(shader.contains("layerAt(2, dir") && shader.contains("layerAt(3, dir"));
         assertTrue(bake.contains("else if (layer == 2) fragColor = banks("));
@@ -49,6 +50,40 @@ class SkyIslandsVoidTest {
             double repeat = SkyIslandsVoid.TEXELS * Double.parseDouble(cell.trim());
             assertEquals(0, SkyIslandsVoid.NOISE_PERIOD % repeat, cell);
         }
+    }
+
+    @Test
+    void aPartSwitchedOffIsLeftOutOfTheBake() {
+        int all = SkyIslandsVoid.ALL_ON;
+        int isle = SkyIslandsVoid.ISLE_LAYER;
+        // With every part on, every layer is in the bake in its own order.
+        for (int layer = 0; layer <= isle; layer++) assertEquals(layer, SkyIslandsVoid.row(layer, all));
+        // A layer that is off has no band, and those above it move down so there is no gap.
+        int noVeil = all & ~SkyIslandsVoid.VEIL_ON;
+        assertEquals(-1, SkyIslandsVoid.row(1, noVeil));
+        assertEquals(1, SkyIslandsVoid.row(2, noVeil));
+        assertEquals(3, SkyIslandsVoid.row(isle, noVeil));
+        assertEquals(SkyIslandsVoid.TEXELS * 4, SkyIslandsVoid.sky(noVeil).height());
+        int noBanks = all & ~SkyIslandsVoid.BANKS_ON;
+        assertEquals(-1, SkyIslandsVoid.row(2, noBanks));
+        assertEquals(-1, SkyIslandsVoid.row(3, noBanks));
+        assertEquals(2, SkyIslandsVoid.row(isle, noBanks));
+        assertEquals(-1, SkyIslandsVoid.row(isle, all & ~SkyIslandsVoid.ISLANDS_ON));
+        // With all of them off only the deep sky is baked, which is always drawn.
+        int deepOnly = SkyIslandsVoid.GAS_ON | SkyIslandsVoid.STARS_ON;
+        assertEquals(0, SkyIslandsVoid.row(0, 0));
+        assertEquals(SkyIslandsVoid.TEXELS, SkyIslandsVoid.sky(deepOnly).height());
+        assertEquals(SkyIslandsVoid.sky(deepOnly), SkyIslandsVoid.sky(0), "the gas and stars are not layers");
+        assertEquals(SkyIslandsVoid.SKY.shader(), SkyIslandsVoid.sky(0).shader());
+        assertEquals(SkyIslandsVoid.SLICES, SkyIslandsVoid.sky(0).slices());
+        // The shaders read a layer from the band the bake put it in, and skip a part that is off.
+        String shader = EffectProgram.source(new SkyIslandsVoid().shader());
+        String bake = EffectProgram.source(SkyIslandsVoid.SKY.shader());
+        assertTrue(shader.contains("int row = bakeRow(layer) * TEXELS;"));
+        assertTrue(shader.contains("bakeRow(ISLE_LAYER) * TEXELS"));
+        assertFalse(shader.contains("layer * TEXELS") || shader.contains("ISLE_LAYER * TEXELS"));
+        assertTrue(bake.contains("if (bakeRow(i) == band) layer = i;"));
+        assertTrue(bake.contains("if (uGas > 0.5) {") && bake.contains("uStars > 0.5"));
     }
 
     @Test

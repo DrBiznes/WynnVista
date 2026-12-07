@@ -48,7 +48,7 @@ vec4 artAt(int layer, vec2 coord, vec2 perPixel) {
     vec2 f = clamp((x - cell - 0.5) / max(perPixel, vec2(1.0e-4)) + 0.5, 0.0, 1.0);
     ivec2 low = ivec2(mod(cell, float(TEXELS)));
     ivec2 high = (low + 1) % TEXELS;
-    int row = layer * TEXELS;
+    int row = bakeRow(layer) * TEXELS;
     vec4 a = texelFetch(uBake, ivec2(low.x, low.y + row), 0);
     vec4 b = texelFetch(uBake, ivec2(high.x, low.y + row), 0);
     vec4 c = texelFetch(uBake, ivec2(low.x, high.y + row), 0);
@@ -84,7 +84,7 @@ float isleThickness(int isle, vec2 at, out ivec2 texel, out float clear) {
     vec2 wrapped = mod(at, float(TEXELS) * ISLE_CELL);
     texel = clamp(ivec2(wrapped / ISLE_CELL), ivec2(0), ivec2(TEXELS - 1));
     // Packed by isles() in the bake: thickness in fifteenths, and the pixels to the nearest island in pairs.
-    int bits = int(texelFetch(uBake, texel + ivec2(0, ISLE_LAYER * TEXELS), 0)[isle] * 255.0 + 0.5);
+    int bits = int(texelFetch(uBake, texel + ivec2(0, bakeRow(ISLE_LAYER) * TEXELS), 0)[isle] * 255.0 + 0.5);
     clear = 2.0 * float(bits & 15);
     return float(bits >> 4) / 15.0;
 }
@@ -195,14 +195,20 @@ void effect() {
     vec3 dirX = viewRay(ndc + vec2(2.0 / uViewSize.x, 0.0));
     vec3 dirY = viewRay(ndc + vec2(0.0, 2.0 / uViewSize.y));
     float pixelAngle = length(dirY - dir);
-    // The deepest first, each level of islands between the two layers of the sky it lies between.
+    // The deepest first, each level of islands between the two layers of the sky it lies between. A part that is
+    // switched off is not in the bake and is not read.
+    bool isles = bakeRow(ISLE_LAYER) >= 0;
     vec3 colour = layerAt(0, dir, dirX, dirY).rgb;
-    colour = over(colour, isleAt(2, dir, pixelAngle));
-    colour = over(colour, layerAt(1, dir, dirX, dirY));
-    colour = over(colour, isleAt(1, dir, pixelAngle));
-    colour = over(colour, isleAt(0, dir, pixelAngle));
-    colour = over(colour, layerAt(2, dir, dirX, dirY));
-    colour = over(colour, layerAt(3, dir, dirX, dirY));
+    if (isles) colour = over(colour, isleAt(2, dir, pixelAngle));
+    if (bakeRow(1) >= 0) colour = over(colour, layerAt(1, dir, dirX, dirY));
+    if (isles) {
+        colour = over(colour, isleAt(1, dir, pixelAngle));
+        colour = over(colour, isleAt(0, dir, pixelAngle));
+    }
+    if (bakeRow(2) >= 0) {
+        colour = over(colour, layerAt(2, dir, dirX, dirY));
+        colour = over(colour, layerAt(3, dir, dirX, dirY));
+    }
     colour *= mix(DAY, 1.0, uGlow);
 
     // From inside the box the floor runs on to the horizon, and there goes into the sky with no line between them.

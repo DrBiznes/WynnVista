@@ -18,6 +18,11 @@ uniform vec2 uNoiseOrigin;      // the camera's place within one repeat of the d
 uniform float uPhase;           // 0..1 over the time after which the moving patterns repeat
 uniform float uCloudPhase;      // the same for the cloud banks, which drift more slowly
 uniform float uGlow;            // 1 at night, less by day
+// The parts of the void switched on in the config (SkyIslandsVoid.parts()). A layer that is off is not in the bake:
+// the layers in use are stacked with no gap, and uRows says which band of the bake holds each.
+uniform vec4 uRows;             // band of the veil, the far banks, the near banks and the islands; -1 for one that is off
+uniform float uGas;             // 1 with the deep sky's gas
+uniform float uStars;           // 1 with its bright stars and galaxy
 
 const float PERIOD = 8192.0;            // blocks per repeat of the deep layers; SkyIslandsVoid.NOISE_PERIOD
 const int LAYERS = 4;                   // deep sky, veil, far banks, near banks; SkyIslandsVoid.LAYERS
@@ -41,6 +46,14 @@ vec3 hash3(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yxz + 33.33);
     return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+/**
+ * The band of the bake that holds a layer, ISLE_LAYER for the islands; -1 for one whose part is switched off.
+ * The deep sky is always there, at the bottom.
+ */
+int bakeRow(int layer) {
+    return layer == 0 ? 0 : int(uRows[layer - 1]);
 }
 
 /** How far a layer has drifted, in blocks: the banks with the wind, the rest hardly at all. */

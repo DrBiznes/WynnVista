@@ -8,6 +8,7 @@
 
 **Changed**
 - New Sky Islands void: a new pixel-art style that I think looks a lot better. Replaces both old styles.
+- Each part of the Sky Islands void can be turned off on its own: gas, stars, veil, cloud banks, floating islands and square clouds (Sky Islands config tab, under Void). A part that is off costs no performance.
 
 **Fixed**
 - World effects are now hidden by the Mist Woods fog under WynnIris.

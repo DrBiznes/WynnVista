@@ -1,5 +1,7 @@
 package me.jamino.wynndhrangelimiter.effects;
 
+import me.jamino.wynndhrangelimiter.ModConfig;
+
 import java.util.List;
 
 /**
@@ -74,19 +76,55 @@ public final class SkyIslandsVoid implements WorldEffect {
      */
     public static final int SLICES = 8;
 
+    /** The layer of the bake that holds the islands, after the layers of the sky. */
+    public static final int ISLE_LAYER = LAYERS;
+
     /**
      * The sky's pixel art, its layers stacked, drawn an eighth at a time so that a pixel of the screen reads a
-     * few texels per layer instead of working the art out itself. Colours only, at 8 bits: 20 MB.
+     * few texels per layer instead of working the art out itself. Colours only, at 8 bits: 20 MB with every part
+     * on. A layer whose part is switched off is not in it at all ({@link #sky}).
      */
     public static final Bake SKY = new Bake("sky_islands_void_bake.fsh", TEXELS, TEXELS * (LAYERS + 1), true, SLICES);
 
+    /** The parts of the void that can be switched off, as bits of {@link #parts()}. */
+    public static final int GAS_ON = 1;
+    public static final int STARS_ON = 2;
+    public static final int VEIL_ON = 4;
+    public static final int BANKS_ON = 8;
+    public static final int ISLANDS_ON = 16;
+    public static final int ALL_ON = GAS_ON | STARS_ON | VEIL_ON | BANKS_ON | ISLANDS_ON;
+
+    /*
+     * The parts of the void. Each one that is off is left out of the bake as well as the picture: the veil, the
+     * banks and the islands have layers of the bake of their own, which are then not drawn or kept, and the gas and
+     * the stars are skipped in the bake of the deep sky.
+     */
+    public static final EffectOption.Toggle GAS = new EffectOption.Toggle("gas", "Gas",
+            "The nebula's bands of glowing gas in the deep sky, and the bright threads winding through them. "
+                    + "Off: the dark field under the gas still shows");
+    public static final EffectOption.Toggle STARS = new EffectOption.Toggle("stars", "Stars",
+            "The bright stars and the spiral galaxy deep in the void");
+    public static final EffectOption.Toggle VEIL = new EffectOption.Toggle("veil", "Veil",
+            "The pale wisps of gas drifting between the deep sky and the floating islands");
+    public static final EffectOption.Toggle BANKS = new EffectOption.Toggle("banks", "Cloud Banks",
+            "The purple and pink banks of cloud drifting over the floating islands");
+    public static final EffectOption.Toggle ISLANDS = new EffectOption.Toggle("islands", "Floating Islands",
+            "The three levels of dark islands floating in the void");
+
     /**
      * The square clouds floating over the void, a pass of their own ({@link SkyIslandsVoidClouds}): off, they are
-     * neither drawn nor baked. The cloud banks are part of the void's sky and are always drawn.
+     * neither drawn nor baked.
      */
-    public static final EffectOption.Toggle CLOUDS = new EffectOption.Toggle("clouds", "Clouds",
+    public static final EffectOption.Toggle CLOUDS = new EffectOption.Toggle("clouds", "Square Clouds",
             "The clumps of square cloud floating over the void, after the clouds that launch you between the "
-                    + "islands. Off: the night sky, its cloud banks and the floating islands are still drawn");
+                    + "islands. Off: the rest of the void is still drawn");
+
+    /** The bake for each number of its layers that is in use, from 1 to {@code LAYERS + 1}. */
+    private static final Bake[] SKIES = new Bake[LAYERS + 2];
+
+    static {
+        SKIES[LAYERS + 1] = SKY;
+    }
 
     private static final Bounds BOUNDS = new Bounds(MIN_X, ABYSS_Y, NORTH_Z, MAX_X, TOP_Y, SOUTH_Z);
 
@@ -94,10 +132,10 @@ public final class SkyIslandsVoid implements WorldEffect {
     @Override public String name() { return "Void"; }
     @Override public String description() { return "A pixel-art night sky of nebulae, cloud banks and floating islands under the Sky Islands"; }
     @Override public String shader() { return "sky_islands_void.fsh"; }
-    @Override public List<EffectOption> options() { return List.of(CLOUDS); }
+    @Override public List<EffectOption> options() { return List.of(GAS, STARS, VEIL, BANKS, ISLANDS, CLOUDS); }
     /** Half resolution would blur the edges of the art's pixels, and a pixel costs one texel per layer anyway. */
     @Override public boolean halfResolution() { return false; }
-    @Override public Bake bake() { return SKY; }
+    @Override public Bake bake() { return sky(parts()); }
     @Override public double anchorX() { return (MIN_X + MAX_X) / 2.0; }
     @Override public double anchorZ() { return (NORTH_Z + SOUTH_Z) / 2.0; }
     @Override public Bounds bounds() { return BOUNDS; }
@@ -128,8 +166,63 @@ public final class SkyIslandsVoid implements WorldEffect {
         return (float) (t * t * (3 - 2 * t));
     }
 
+    /** The parts switched on in the config, as the bits {@link #GAS_ON} and so on. */
+    public static int parts() {
+        int parts = 0;
+        if (ModConfig.effectToggle(ID, GAS)) parts |= GAS_ON;
+        if (ModConfig.effectToggle(ID, STARS)) parts |= STARS_ON;
+        if (ModConfig.effectToggle(ID, VEIL)) parts |= VEIL_ON;
+        if (ModConfig.effectToggle(ID, BANKS)) parts |= BANKS_ON;
+        if (ModConfig.effectToggle(ID, ISLANDS)) parts |= ISLANDS_ON;
+        return parts;
+    }
+
+    /**
+     * Whether a layer of the bake is in use with these parts: the deep sky always, the veil, the two layers of
+     * banks and the islands ({@link #ISLE_LAYER}) with their switches.
+     */
+    public static boolean layerOn(int layer, int parts) {
+        return switch (layer) {
+            case 0 -> true;
+            case 1 -> (parts & VEIL_ON) != 0;
+            case 2, 3 -> (parts & BANKS_ON) != 0;
+            default -> (parts & ISLANDS_ON) != 0;
+        };
+    }
+
+    /**
+     * Which band of the bake, from the bottom, holds a layer with these parts: the layers in use are stacked in
+     * order with no gap. -1 for a layer that is not in use.
+     */
+    public static int row(int layer, int parts) {
+        if (!layerOn(layer, parts)) return -1;
+        int row = 0;
+        for (int below = 0; below < layer; below++) {
+            if (layerOn(below, parts)) row++;
+        }
+        return row;
+    }
+
+    /** The bake for these parts: a band for each layer in use, and no more. */
+    public static Bake sky(int parts) {
+        int bands = 0;
+        for (int layer = 0; layer <= ISLE_LAYER; layer++) {
+            if (layerOn(layer, parts)) bands++;
+        }
+        Bake sky = SKIES[bands];
+        if (sky == null) {
+            sky = new Bake(SKY.shader(), TEXELS, TEXELS * bands, true, SLICES);
+            SKIES[bands] = sky;
+        }
+        return sky;
+    }
+
     @Override
     public void upload(EffectProgram program, EffectFrame frame) {
+        int parts = parts();
+        program.set("uRows", row(1, parts), row(2, parts), row(3, parts), row(ISLE_LAYER, parts));
+        program.set("uGas", (parts & GAS_ON) != 0 ? 1f : 0f);
+        program.set("uStars", (parts & STARS_ON) != 0 ? 1f : 0f);
         SmokePlume.Lighting light = SmokePlume.lighting(frame);
         program.set("uSkyMatch", frame.packLighting() ? 1f : 0f);
         program.set("uLevels", (float) (ABYSS_Y - frame.cameraY()), 0, 0);

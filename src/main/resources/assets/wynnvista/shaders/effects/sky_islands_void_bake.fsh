@@ -179,26 +179,28 @@ vec4 galaxy(vec2 d, vec3 look) {
 vec3 deepSky(ivec2 texel, vec2 p) {
     vec3 colour = fieldAt(p);
 
-    // The gas: a swirl of noise bent by noise, only where a slower noise lets it be, in five bands.
-    // The warp flows too, so the blobs are carried round each other instead of only changing shape in place.
-    float time = GAS_FLOW * uPhase;
-    vec2 bend = vec2(flowFbm(p, 1.0, 0.27 + time, 3), flowFbm(p + 0.37, 1.0, 0.61 + time, 3)) - 0.5;
-    vec2 bent = p + 0.03 * bend;
-    float swirl = flowFbm(bent, 1.0, 0.43 + time, 4);
-    float where = smoothstep(0.50, 0.64, layerFbm(p, 1.0, 0.83, 2));
-    float gas = swirl * where;
-    float level = softLevel(gas, 0.36, 0.66, 6.0);
-    int low = int(level);
-    vec3 ground = colour;
-    colour = mix(gasShade(low, ground), gasShade(min(low + 1, 5), ground), level - float(low));
-    // Bright threads wind through the thick of it, along the ridges of a finer swirl, and fade in and out.
-    float ridge = 1.0 - abs(2.0 * flowFbm(bent + 0.11, 2.0, 0.29 + time, 3) - 1.0);
-    float thick = smoothstep(1.7, 2.3, level);
-    colour = mix(colour, GAS[3], smoothstep(0.92, 0.935, ridge) * thick);
-    colour = mix(colour, GAS[4], smoothstep(0.96, 0.975, ridge) * thick);
+    if (uGas > 0.5) {
+        // The gas: a swirl of noise bent by noise, only where a slower noise lets it be, in five bands.
+        // The warp flows too, so the blobs are carried round each other instead of only changing shape in place.
+        float time = GAS_FLOW * uPhase;
+        vec2 bend = vec2(flowFbm(p, 1.0, 0.27 + time, 3), flowFbm(p + 0.37, 1.0, 0.61 + time, 3)) - 0.5;
+        vec2 bent = p + 0.03 * bend;
+        float swirl = flowFbm(bent, 1.0, 0.43 + time, 4);
+        float where = smoothstep(0.50, 0.64, layerFbm(p, 1.0, 0.83, 2));
+        float gas = swirl * where;
+        float level = softLevel(gas, 0.36, 0.66, 6.0);
+        int low = int(level);
+        vec3 ground = colour;
+        colour = mix(gasShade(low, ground), gasShade(min(low + 1, 5), ground), level - float(low));
+        // Bright threads wind through the thick of it, along the ridges of a finer swirl, and fade in and out.
+        float ridge = 1.0 - abs(2.0 * flowFbm(bent + 0.11, 2.0, 0.29 + time, 3) - 1.0);
+        float thick = smoothstep(1.7, 2.3, level);
+        colour = mix(colour, GAS[3], smoothstep(0.92, 0.935, ridge) * thick);
+        colour = mix(colour, GAS[4], smoothstep(0.96, 0.975, ridge) * thick);
+    }
 
     // Here and there under the void, one thing of its own: a bright star or a spiral galaxy.
-    for (int i = 0; i < WONDERS; i++) {
+    for (int i = 0; i < WONDERS && uStars > 0.5; i++) {
         vec2 at = mod(WONDER_AT[i], PERIOD) / LAYER_CELL[0];
         vec2 d = mod(vec2(texel) - floor(at) + float(TEXELS / 2), float(TEXELS)) - float(TEXELS / 2);
         if (max(abs(d.x), abs(d.y)) > WONDER_REACH) continue;
@@ -300,12 +302,18 @@ float isles(ivec2 texel, vec2 p, int isle) {
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    int layer = pixel.y / TEXELS;
-    ivec2 texel = ivec2(pixel.x, pixel.y - layer * TEXELS);
+    int band = pixel.y / TEXELS;
+    ivec2 texel = ivec2(pixel.x, pixel.y - band * TEXELS);
+    // Only the layers in use are in the bake, one to a band.
+    int layer = -1;
+    for (int i = 0; i <= ISLE_LAYER; i++) {
+        if (bakeRow(i) == band) layer = i;
+    }
     vec2 p = (vec2(texel) + 0.5) / float(TEXELS);
     if (layer == 0) fragColor = vec4(deepSky(texel, p), 1.0);
     else if (layer == 1) fragColor = veil(p);
     else if (layer == 2) fragColor = banks(p, 1.0, 0.15, 0.60, false);
     else if (layer == 3) fragColor = banks(p, 1.0, 0.55, 0.61, true);
-    else fragColor = vec4(isles(texel, p, 0), isles(texel, p, 1), isles(texel, p, 2), 1.0);
+    else if (layer == ISLE_LAYER) fragColor = vec4(isles(texel, p, 0), isles(texel, p, 1), isles(texel, p, 2), 1.0);
+    else fragColor = vec4(0.0);
 }
