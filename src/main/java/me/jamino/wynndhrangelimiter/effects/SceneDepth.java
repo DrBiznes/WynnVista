@@ -1,5 +1,8 @@
 package me.jamino.wynndhrangelimiter.effects;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import org.joml.Matrix4fc;
+import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL14C;
@@ -14,7 +17,7 @@ import java.nio.ByteBuffer;
  * The vanilla depth the world effects read, and what is needed to see them through glass.
  *
  * <p>The depth is the game's own depth buffer, except in a frame where the game clears it before the effects
- * run: the last pass of the world, {@code late_debug}, clears the depth so that gizmos marked "always on top"
+ * run: the end of the main pass, {@code executeAlwaysOnTop}, clears the depth so that gizmos marked "always on top"
  * are drawn over everything, and any mod may submit such a gizmo, as is seen for the outline of a targeted
  * resource node. With the depth cleared the effects would find no terrain in front of them and be drawn over
  * the whole view, so the depth is copied just before that clear and the copy is read for the rest of the frame.
@@ -26,6 +29,9 @@ import java.nio.ByteBuffer;
  *
  * <p>The state touched here is read back from the driver and put back exactly, leaving the game's cache of it
  * valid.
+ *
+ * <p>Minecraft draws with a reversed depth (the far plane at 0, cleared to 0) and, where the driver can,
+ * stores NDC z directly; {@link #convention} keeps how this frame's depth is to be read.
  */
 public final class SceneDepth {
     private static final Logger LOGGER = LoggerFactory.getLogger("wynnvista-effects");
@@ -36,8 +42,31 @@ public final class SceneDepth {
     private static int readFramebuffer;
     private static boolean failed;
     private static boolean translucentFailed;
+    private static boolean reversed = true;
+    private static boolean zeroToOne;
 
     private SceneDepth() {}
+
+    /** Notes how the depth of the world drawn with this projection is stored. */
+    static void convention(Matrix4fc projection) {
+        reversed = ndcZ(projection, 1) > ndcZ(projection, 100);
+        zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+    }
+
+    private static float ndcZ(Matrix4fc projection, float distance) {
+        Vector4f clip = projection.transform(new Vector4f(0, 0, -distance, 1));
+        return clip.z / clip.w;
+    }
+
+    /** The vanilla depth at the far plane, which is also its clear value: 0 for Minecraft's reversed depth. */
+    public static float farDepth() {
+        return reversed ? 0 : 1;
+    }
+
+    /** Whether the vanilla depth is NDC z directly, rather than {@code (z + 1) / 2}. */
+    static boolean zeroToOne() {
+        return zeroToOne;
+    }
 
     /** Called before the world is rendered. */
     static void beginFrame() {

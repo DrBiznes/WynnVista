@@ -1,5 +1,6 @@
 package me.jamino.wynndhrangelimiter.compat.dh;
 
+import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.enums.config.EDhApiDepthRange;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiHeightFogDirection;
@@ -18,8 +19,7 @@ import me.jamino.wynndhrangelimiter.compat.iris.IrisSupport;
 import me.jamino.wynndhrangelimiter.effects.FogModel;
 import me.jamino.wynndhrangelimiter.effects.FogModels;
 import me.jamino.wynndhrangelimiter.effects.LodDepth;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.GlTexture;
+import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,8 +76,8 @@ public final class DhEffectDepth implements LodDepth.Provider {
      */
     private void captureFog(DhApiFogRenderParam param) {
         try {
-            MinecraftClient client = MinecraftClient.getInstance();
-            float worldHeight = client.world == null ? 320 : client.world.getBottomY() + client.world.getHeight();
+            Minecraft client = Minecraft.getInstance();
+            float worldHeight = client.level == null ? 320 : client.level.getMinY() + client.level.getHeight();
             EDhApiHeightFogDirection direction = param.getHeightFogDirection();
             Color colour = param.getFogColor();
             fog = new FogModels.DistantHorizons(param.getFarFogFalloff().value, param.getFarFogStartPercent(),
@@ -142,6 +142,6 @@ public final class DhEffectDepth implements LodDepth.Provider {
         // The Blaze3D renderer exposes {texture, view, sampler}; Minecraft's only device is OpenGL.
         Object wrapped = blaze.payload.getWrappedMcObject();
         Object texture = wrapped instanceof Object[] parts && parts.length > 0 ? parts[0] : wrapped;
-        return texture instanceof GlTexture glTexture ? glTexture.getGlId() : -1;
+        return texture instanceof FrameBufferAttachment glTexture ? glTexture.glId() : -1;
     }
 }

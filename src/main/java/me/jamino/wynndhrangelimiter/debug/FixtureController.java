@@ -9,7 +9,7 @@ import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhAp
 import me.jamino.wynndhrangelimiter.ModConfig;
 import me.jamino.wynndhrangelimiter.visibility.WorldContextResolver;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,7 +27,7 @@ public final class FixtureController {
             Path fixture = WorldContextResolver.fixturePath();
             if (!ModConfig.fixtureEnabled() || fixture == null) return;
             try {
-                Path actual = server.getSavePath(WorldSavePath.ROOT).toRealPath();
+                Path actual = server.getWorldPath(LevelResource.ROOT).toRealPath();
                 if (actual.equals(fixture.toRealPath())) {
                     startingFixtureRoot = actual;
                     LOGGER.info("Designated fixture server starting: {}", actual);

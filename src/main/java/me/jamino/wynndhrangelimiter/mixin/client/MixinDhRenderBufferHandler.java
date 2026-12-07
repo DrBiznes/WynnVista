@@ -3,7 +3,7 @@ package me.jamino.wynndhrangelimiter.mixin.client;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
 import com.seibel.distanthorizons.core.pos.DhSectionPos;
 import com.seibel.distanthorizons.core.render.RenderBufferHandler;
-import com.seibel.distanthorizons.core.render.RenderParams;
+import com.seibel.distanthorizons.core.render.RenderParam;
 import com.seibel.distanthorizons.core.util.objects.SortedArraySet;
 import me.jamino.wynndhrangelimiter.compat.dh.DhBlazeExactState;
 import me.jamino.wynndhrangelimiter.compat.dh.DhOpenGlExactState;
@@ -11,7 +11,7 @@ import me.jamino.wynndhrangelimiter.compat.dh.iris.DhIrisMaskState;
 import me.jamino.wynndhrangelimiter.WynnVistaMod;
 import me.jamino.wynndhrangelimiter.visibility.VisibilityMask;
 import me.jamino.wynndhrangelimiter.visibility.VisibilitySnapshot;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
@@ -32,15 +32,15 @@ public abstract class MixinDhRenderBufferHandler {
     @Unique private int wynnvista$outside;
 
     @Inject(method = "buildRenderList", at = @At("HEAD"))
-    private void wynnvista$beginList(RenderParams params, CallbackInfo ci) {
-        wynnvista$snapshot = WynnVistaMod.refreshForRender(MinecraftClient.getInstance());
+    private void wynnvista$beginList(RenderParam params, CallbackInfo ci) {
+        wynnvista$snapshot = WynnVistaMod.refreshForRender(Minecraft.getInstance());
         wynnvista$inside = 0;
         wynnvista$intersecting = 0;
         wynnvista$outside = 0;
     }
 
     @Inject(method = "buildRenderList", at = @At("TAIL"))
-    private void wynnvista$finishList(RenderParams params, CallbackInfo ci) {
+    private void wynnvista$finishList(RenderParam params, CallbackInfo ci) {
         VisibilitySnapshot snapshot = wynnvista$snapshot;
         boolean exact = DhBlazeExactState.canClip() || DhOpenGlExactState.canClip() || DhIrisMaskState.canClip();
         if (snapshot != null && (snapshot.revision() != wynnvista$lastLoggedRevision

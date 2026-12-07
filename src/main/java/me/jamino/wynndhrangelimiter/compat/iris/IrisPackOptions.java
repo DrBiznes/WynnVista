@@ -1,9 +1,12 @@
 package me.jamino.wynndhrangelimiter.compat.iris;
 
 import me.jamino.wynndhrangelimiter.effects.EffectFog;
-import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.compat.dh.DHCompat;
+import net.irisshaders.iris.compat.dh.DHCompatInternal;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
 import net.irisshaders.iris.shaderpack.ShaderPack;
@@ -11,9 +14,6 @@ import net.irisshaders.iris.shaderpack.option.OptionSet;
 import net.irisshaders.iris.shaderpack.option.values.OptionValues;
 import net.irisshaders.iris.targets.RenderTarget;
 import net.irisshaders.iris.targets.RenderTargets;
-
-import net.minecraft.client.texture.GlTexture;
-
 import java.lang.reflect.Field;
 
 /**
@@ -42,7 +42,7 @@ final class IrisPackOptions {
         RenderTargets targets = renderTargets();
         if (targets == null || index < 0 || index >= targets.getRenderTargetCount()) return 0;
         RenderTarget target = targets.get(index);
-        return target == null ? 0 : target.getMainTexture();
+        return target == null ? 0 : glId(target.getTextureView(false, false));
     }
 
     /**
@@ -52,7 +52,7 @@ final class IrisPackOptions {
     static int opaqueDepthTexture() throws ReflectiveOperationException {
         RenderTargets targets = renderTargets();
         GpuTexture depth = targets == null ? null : targets.getDepthTextureNoTranslucents();
-        return depth instanceof GlTexture texture ? texture.getGlId() : 0;
+        return depth instanceof FrameBufferAttachment texture ? texture.glId() : 0;
     }
 
     /**
@@ -63,9 +63,16 @@ final class IrisPackOptions {
         if (!(Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline pipeline)) return null;
         DHCompat compat = pipeline.getDHCompat();
         if (compat == null) return null;
-        int surface = compat.getDepthTex();
-        int opaque = compat.getDepthTexNoTranslucent();
+        DHCompatInternal internal = compat.getInstance();
+        if (internal == null) return null;
+        int surface = glId(internal.getDepthTexture(false));
+        int opaque = glId(internal.getDepthTexture(true));
         return surface > 0 && opaque > 0 ? new int[] {surface, opaque} : null;
+    }
+
+    /** GL name of the texture behind a view; 0 when there is none or Minecraft is not drawing with OpenGL. */
+    static int glId(GpuTextureView view) {
+        return view != null && view.texture() instanceof FrameBufferAttachment texture ? texture.glId() : 0;
     }
 
     private static RenderTargets renderTargets() throws ReflectiveOperationException {

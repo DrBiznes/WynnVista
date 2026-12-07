@@ -1,20 +1,22 @@
 package me.jamino.wynndhrangelimiter.compat.voxy;
 
+import me.jamino.wynndhrangelimiter.compat.dh.DhVersionSupport;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.CustomValue;
 
 public final class VoxyVersionSupport {
-    public static final String VOXY_VERSION = "0.2.16-beta";
-    public static final String VOXY_COMMIT = "59b62bee821518e06612e1d5c2c58c487bda761d";
-    public static final String MC_VERSION = "1.21.11";
+    /** The Voxy build the integration is compiled and checked against: 0.2.20-beta for 26.3, as no 26.4 build exists yet. */
+    public static final String VOXY_VERSION = "0.2.20-beta";
+    public static final String VOXY_COMMIT = "5bf33350a1cc7bb7e2b5d947b236c56d878b8a7d";
+    public static final String MC_VERSION = "26.4";
 
     private VoxyVersionSupport() {}
 
     public static boolean supported() {
         FabricLoader loader = FabricLoader.getInstance();
         boolean minecraft = loader.getModContainer("minecraft")
-                .map(mod -> MC_VERSION.equals(mod.getMetadata().getVersion().getFriendlyString()))
+                .map(mod -> DhVersionSupport.minecraftSupported(mod.getMetadata().getVersion().getFriendlyString()))
                 .orElse(false);
         return minecraft && loader.getModContainer("voxy").map(VoxyVersionSupport::matches).orElse(false);
     }

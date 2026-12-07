@@ -6,7 +6,7 @@ import me.jamino.wynndhrangelimiter.ModConfig;
 import me.jamino.wynndhrangelimiter.visibility.WorldContextResolver;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,7 +30,7 @@ public final class VoxyFixtureController {
             Path fixture = WorldContextResolver.fixturePath();
             if (!ModConfig.fixtureEnabled() || fixture == null) return;
             try {
-                Path actual = server.getSavePath(WorldSavePath.ROOT).toRealPath();
+                Path actual = server.getWorldPath(LevelResource.ROOT).toRealPath();
                 if (!actual.equals(fixture.toRealPath())) return;
                 previousIngest = VoxyConfig.CONFIG.ingestEnabled;
                 VoxyConfig.CONFIG.ingestEnabled = false;
@@ -48,12 +48,12 @@ public final class VoxyFixtureController {
             LOGGER.info("Voxy fixture ingestion restored in memory to {}", previousIngest);
         });
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            if (!frozen || client.world == null || client.getServer() == null) return;
+            if (!frozen || client.level == null || client.getSingleplayerServer() == null) return;
             try {
-                String id = WorldIdentifier.of(client.world).getWorldId();
+                String id = WorldIdentifier.of(client.level).getWorldId();
                 LOGGER.info("Voxy fixture world: id={}, dimension={}, storage={}", id,
-                        client.world.getRegistryKey().getValue(),
-                        client.getServer().getSavePath(WorldSavePath.ROOT).resolve("voxy").resolve(id).resolve("storage"));
+                        client.level.dimension().identifier(),
+                        client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).resolve("voxy").resolve(id).resolve("storage"));
             } catch (RuntimeException e) {
                 LOGGER.warn("Could not resolve Voxy fixture world identifier", e);
             }

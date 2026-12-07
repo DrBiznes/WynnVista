@@ -1,5 +1,6 @@
 package me.jamino.wynndhrangelimiter.mixin.client;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.client.core.AbstractRenderPipeline;
 import me.cortex.voxy.client.core.IrisVoxyRenderPipeline;
@@ -11,8 +12,7 @@ import me.jamino.wynndhrangelimiter.compat.voxy.VoxyEffectDepth;
 import me.jamino.wynndhrangelimiter.effects.FogModel;
 import me.jamino.wynndhrangelimiter.effects.FogModels;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
+import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,11 +28,11 @@ public abstract class MixinVoxyRenderPipelineDepth {
     @Shadow @Final public RenderProperties properties;
 
     @Inject(method = "runPipeline", at = @At("RETURN"))
-    private void wynnvista$publishDepth(Viewport<?> viewport, int sourceFrameBuffer, int srcWidth, int srcHeight,
-                                        CallbackInfo ci) {
+    private void wynnvista$publishDepth(Viewport<?> viewport, int sourceDepthTexture, int sourceColourTexture,
+                                        int srcWidth, int srcHeight, CallbackInfo ci) {
         // Only the main view: a shader pack's shadow pass runs the same pipeline with its own viewport.
-        Framebuffer main = MinecraftClient.getInstance().getFramebuffer();
-        if (viewport.width != main.textureWidth || viewport.height != main.textureHeight) return;
+        RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        if (viewport.width != main.width || viewport.height != main.height) return;
         // A section is 32 chunks. Shader packs are given the same figure (vxRenderDistance, in chunks).
         VoxyEffectDepth.publish(fb.getDepthTex().id, viewport.MVP, properties.clearDepth(), properties.isZero2One(),
                 VoxyConfig.CONFIG.sectionRenderDistance * 512, wynnvista$ownFog(viewport),
@@ -52,11 +52,11 @@ public abstract class MixinVoxyRenderPipelineDepth {
     @Unique
     private FogModel wynnvista$ownFog(Viewport<?> viewport) {
         FogParameters fog = viewport.fogParameters;
-        if (!((Object) this instanceof NormalRenderPipeline) || !VoxyConfig.CONFIG.useEnvironmentalFog || fog == null) {
+        if (!((Object) this instanceof NormalRenderPipeline) || !VoxyConfig.CONFIG.getFogMode().hasFog || fog == null) {
             return null;
         }
         return FogModels.Voxy.of(fog.environmentalStart(), fog.environmentalEnd(),
-                MinecraftClient.getInstance().gameRenderer.getViewDistanceBlocks(), fog.red(), fog.green(), fog.blue(),
+                Minecraft.getInstance().options.getEffectiveRenderDistance() * 16f, fog.red(), fog.green(), fog.blue(),
                 fog.alpha());
     }
 }

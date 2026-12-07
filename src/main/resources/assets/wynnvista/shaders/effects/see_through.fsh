@@ -15,6 +15,7 @@ uniform sampler2D uFinal;     // the depth the effects read otherwise
 uniform sampler2D uBefore;    // the depth just before the game drew its translucent blocks
 uniform sampler2D uAfter;     // and just after
 uniform mat4 uSceneInverse;   // vanilla NDC -> camera-relative world
+uniform vec2 uSceneDepthParams;  // as in scene.glsl: x: the depth's far (clear) value, y: 1 when depth is NDC z directly
 
 layout(location = 0) out vec4 fragColor;
 
@@ -23,7 +24,7 @@ const float LEVEL = 0.8;      // share of a surface's normal that is upright, fo
 vec3 pointAt(ivec2 texel, vec2 size) {
     vec2 ndc = (vec2(texel) + 0.5) / size * 2.0 - 1.0;
     float depth = texelFetch(uAfter, texel, 0).r;
-    vec4 p = uSceneInverse * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+    vec4 p = uSceneInverse * vec4(ndc, uSceneDepthParams.y > 0.5 ? depth : depth * 2.0 - 1.0, 1.0);
     return p.xyz / p.w;
 }
 
@@ -45,7 +46,8 @@ void main() {
     float before = texelFetch(uBefore, texel, 0).r;
     fragColor = vec4(final, 0.0, 0.0, 1.0);
     // Something was drawn over the translucent blocks here, or there are none.
-    if (final != after || after >= before) return;
+    // (Minecraft's depth is reversed: nearer is larger, unless uSceneDepthParams.x says otherwise.)
+    if (final != after || (uSceneDepthParams.x > 0.5 ? after >= before : after <= before)) return;
     vec2 size = vec2(textureSize(uAfter, 0));
     vec3 here = pointAt(texel, size);
     vec3 facing = cross(along(texel, ivec2(1, 0), here, size), along(texel, ivec2(0, 1), here, size));

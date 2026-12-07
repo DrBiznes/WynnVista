@@ -4,10 +4,10 @@ import com.seibel.distanthorizons.common.render.blaze.BlazeDhTerrainRenderer;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.RenderPassWrapper;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.RenderPipelineBuilderWrapper;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.uniform.BlazeUniformBufferWrapper;
-import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
-import com.seibel.distanthorizons.core.render.RenderParams;
-import com.seibel.distanthorizons.core.util.objects.SortedArraySet;
-import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IProfilerWrapper;
+import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainRenderPass;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiTerrainBufferContainer;
+import com.seibel.distanthorizons.api.methods.events.sharedParameterObjects.DhApiRenderParam;
+import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import me.jamino.wynndhrangelimiter.compat.dh.DhBlazeExactState;
 import me.jamino.wynndhrangelimiter.visibility.BlockRect;
 import me.jamino.wynndhrangelimiter.visibility.MaskMode;
@@ -33,10 +33,10 @@ public abstract class MixinDhBlazeTerrainRenderer {
     @Unique private long wynnvista$lastTransparentRevision = -1;
 
     @Inject(method = "render", at = @At("HEAD"))
-    private void wynnvista$prepareMask(RenderParams params, boolean opaque,
-                                       SortedArraySet<LodBufferContainer> buffers,
-                                       IProfilerWrapper profiler, CallbackInfo ci) {
-        wynnvista$opaque = opaque;
+    private void wynnvista$prepareMask(DhApiRenderParam params, EDhApiTerrainRenderPass pass,
+                                       IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> buffers,
+                                       CallbackInfo ci) {
+        wynnvista$opaque = pass != EDhApiTerrainRenderPass.TRANSPARENT;
         // Blaze disallows buffer writes once RenderPassWrapper opens the pass.
         if (wynnvista$maskBuffer == null) wynnvista$maskBuffer = new BlazeUniformBufferWrapper("WynnVistaMask");
         VisibilitySnapshot snapshot = VisibilityService.current();
@@ -77,9 +77,9 @@ public abstract class MixinDhBlazeTerrainRenderer {
     }
 
     @Inject(method = "render", at = @At("TAIL"))
-    private void wynnvista$rendered(RenderParams params, boolean opaque,
-                                    SortedArraySet<LodBufferContainer> buffers,
-                                    IProfilerWrapper profiler, CallbackInfo ci) {
+    private void wynnvista$rendered(DhApiRenderParam params, EDhApiTerrainRenderPass pass,
+                                    IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> buffers,
+                                    CallbackInfo ci) {
         if (DhBlazeExactState.shadersPatched()) DhBlazeExactState.rendered();
     }
 }

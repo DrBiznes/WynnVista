@@ -1,7 +1,7 @@
 package me.jamino.wynndhrangelimiter.compat.voxy;
 
 /**
- * Checked edits to Voxy 0.2.16-beta's stock terrain shaders, applied to the import-expanded
+ * Checked edits to Voxy 0.2.20-beta's stock terrain shaders, applied to the import-expanded
  * sources returned by {@code ShaderLoader.parse}. The mask is evaluated on the quad corner position
  * relative to {@code baseSectionPos * 32}, before MVP, TAA offset or any other transform.
  */

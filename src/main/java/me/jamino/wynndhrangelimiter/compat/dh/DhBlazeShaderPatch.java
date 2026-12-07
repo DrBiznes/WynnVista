@@ -1,6 +1,9 @@
 package me.jamino.wynndhrangelimiter.compat.dh;
 
-/** Small, checked edits to the two DH 3.3.3 Blaze terrain shaders. */
+/**
+ * Small, checked edits to the two DH 3.4.0 Blaze terrain shaders. DH's own varyings take locations 0 to 8
+ * (7 and 8 carry its model texture coordinates), so the mask's varying is put at location 9.
+ */
 public final class DhBlazeShaderPatch {
     public static final String VERTEX = "distanthorizons:terrain/blaze/vert";
     public static final String FRAGMENT = "distanthorizons:terrain/blaze/frag";
@@ -14,15 +17,15 @@ public final class DhBlazeShaderPatch {
         String result = source.replace("\r\n", "\n");
         if (VERTEX.equals(id)) {
             result = replaceOnce(result,
-                    "layout(location = 5) flat out uint vTextureTileId;",
-                    "layout(location = 5) flat out uint vTextureTileId;\nlayout(location = 7) out vec2 wynnvistaWorldXZ;");
+                    "layout(location = 8) flat out uint vUsesModelUv;",
+                    "layout(location = 8) flat out uint vUsesModelUv;\nlayout(location = 9) out vec2 wynnvistaWorldXZ;");
             result = replaceOnce(result,
-                    "vertexWorldPos = vPosition.xyz + (uModelOffset - uCameraPos);",
-                    "wynnvistaWorldXZ = vec2(vPosition.xz) + uModelOffset.xz;\n    vertexWorldPos = vPosition.xyz + (uModelOffset - uCameraPos);");
+                    "ivec3 relOffset = uModelOffset - uCorseCameraPos;",
+                    "wynnvistaWorldXZ = vPosition.xz + vec2(uModelOffset.xz);\n    ivec3 relOffset = uModelOffset - uCorseCameraPos;");
         } else {
             result = replaceOnce(result,
-                    "layout(location = 5) flat in uint vTextureTileId;",
-                    "layout(location = 5) flat in uint vTextureTileId;\nlayout(location = 7) in vec2 wynnvistaWorldXZ;");
+                    "layout(location = 8) flat in uint vUsesModelUv;",
+                    "layout(location = 8) flat in uint vUsesModelUv;\nlayout(location = 9) in vec2 wynnvistaWorldXZ;");
             result = replaceOnce(result,
                     "uniform sampler2D uBlockAtlas;",
                     "uniform sampler2D uBlockAtlas;\n\nlayout(std140) uniform WynnVistaMask {\n    vec4 wynnvistaRects[8];\n    int wynnvistaRectCount;\n};");

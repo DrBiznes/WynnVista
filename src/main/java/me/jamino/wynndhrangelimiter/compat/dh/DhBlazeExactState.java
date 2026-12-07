@@ -1,8 +1,8 @@
 package me.jamino.wynndhrangelimiter.compat.dh;
 
 import com.seibel.distanthorizons.common.render.blaze.BlazeDhTerrainRenderer;
-import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
-import com.seibel.distanthorizons.core.wrapperInterfaces.render.renderPass.IDhTerrainRenderer;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
+import com.seibel.distanthorizons.coreapi.DependencyInjection.OverrideInjector;
 
 public final class DhBlazeExactState {
     private static volatile boolean vertexPatched;
@@ -32,6 +32,7 @@ public final class DhBlazeExactState {
 
     public static boolean canClip() {
         return renderedNanos != 0 && System.nanoTime() - renderedNanos < FRESH_NANOS && shadersPatched()
-                && SingletonInjector.INSTANCE.get(IDhTerrainRenderer.class) instanceof BlazeDhTerrainRenderer;
+                && OverrideInjector.INSTANCE.get(AbstractDhApiRenderDefinition.class) instanceof AbstractDhApiRenderDefinition definition
+                && definition.getTerrainRenderer() instanceof BlazeDhTerrainRenderer;
     }
 }

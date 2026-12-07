@@ -6,12 +6,10 @@ import me.jamino.wynndhrangelimiter.WynnVistaMod;
 import me.jamino.wynndhrangelimiter.compat.iris.IrisSupport;
 import me.jamino.wynndhrangelimiter.visibility.VisibilitySnapshot;
 import me.jamino.wynndhrangelimiter.visibility.WorldContextResolver;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.texture.GlTexture;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.attribute.EnvironmentAttributes;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11C;
@@ -28,7 +26,8 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
+import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -220,11 +219,12 @@ public final class WorldEffects {
     }
 
     /** Called once the world image is complete. The matrices are the ones vanilla terrain was drawn with. */
-    public static void render(MinecraftClient client, Camera camera, Matrix4f view, Matrix4f projection,
+    public static void render(Minecraft client, Camera camera, Matrix4f view, Matrix4f projection,
                               Vector4f fogColor, float tickProgress) {
         active = false;
-        if (failed || !ModConfig.effectsEnabled() || client.world == null || client.player == null) return;
-        Vec3d cameraPos = camera.getCameraPos();
+        if (failed || !ModConfig.effectsEnabled() || client.level == null || client.player == null) return;
+        Vec3 cameraPos = camera.position();
+        SceneDepth.convention(projection);
         Matrix4f viewProjection = new Matrix4f(projection).mul(view);
         PackWater water = water();
         List<Visible> visible = cull(client, cameraPos, viewProjection, water != null);
@@ -233,18 +233,18 @@ public final class WorldEffects {
             return;
         }
         active = true;
-        Framebuffer main = client.getFramebuffer();
-        if (!(main.getColorAttachment() instanceof GlTexture color)
-                || !(main.getDepthAttachment() instanceof GlTexture depth)) return;
+        RenderTarget main = client.gameRenderer.mainRenderTarget();
+        if (!(main.getColorTexture() instanceof FrameBufferAttachment color)
+                || !(main.getDepthTexture() instanceof FrameBufferAttachment depth)) return;
         // Under a shader pack the effects are lit from that pack's sun path and matched to the sky it drew.
         boolean packLighting = ModConfig.effectPackLighting() && IrisSupport.shaderPackInUse();
-        EffectFrame frame = new EffectFrame(cameraPos.x, cameraPos.y, cameraPos.z, client.world.getTime(),
-                client.world.getTimeOfDay(), tickProgress, client.world.getRainGradient(tickProgress),
+        EffectFrame frame = new EffectFrame(cameraPos.x, cameraPos.y, cameraPos.z, client.level.getGameTime(),
+                client.level.getOverworldClockTime(), tickProgress, client.level.getRainLevel(tickProgress),
                 packLighting, packLighting ? IrisSupport.sunPathRotation() : 0,
-                client.world.getEnvironmentAttributes()
-                        .getAttributeValue(EnvironmentAttributes.FOG_START_DISTANCE_VISUAL, cameraPos),
-                client.world.getEnvironmentAttributes()
-                        .getAttributeValue(EnvironmentAttributes.FOG_END_DISTANCE_VISUAL, cameraPos));
+                client.level.environmentAttributes()
+                        .getValue(EnvironmentAttributes.FOG_START_DISTANCE, cameraPos),
+                client.level.environmentAttributes()
+                        .getValue(EnvironmentAttributes.FOG_END_DISTANCE, cameraPos));
         // An effect that has faded itself out is not drawn at all: no probe, no cloud layer, no march.
         visible.removeIf(entry -> !entry.effect().shown(frame));
         if (visible.isEmpty()) {
@@ -252,13 +252,13 @@ public final class WorldEffects {
             logState("none visible");
             return;
         }
-        float cloudHeight = client.world.getEnvironmentAttributes()
-                .getAttributeValue(EnvironmentAttributes.CLOUD_HEIGHT_VISUAL, cameraPos) - (float) cameraPos.y;
+        float cloudHeight = client.level.environmentAttributes()
+                .getValue(EnvironmentAttributes.CLOUD_HEIGHT, cameraPos) - (float) cameraPos.y;
         try {
             if (!created) create();
             draw(visible, frame, viewProjection, projection.m11(), cloudHeight,
-                    client.gameRenderer.getViewDistanceBlocks(), fogColor, main, color.getGlId(),
-                    SceneDepth.texture(depth.getGlId()), water);
+                    client.options.getEffectiveRenderDistance() * 16f, fogColor, main, color.glId(),
+                    SceneDepth.texture(depth.glId()), water);
         } catch (RuntimeException e) {
             failed = true;
             LOGGER.error("World effects disabled after a rendering error", e);
@@ -284,12 +284,12 @@ public final class WorldEffects {
      * Everything that can be decided without touching the GPU: config, region mask, distance and frustum.
      * With {@code reflections}, an effect outside the view is kept while its reflection in water may be in it.
      */
-    private static List<Visible> cull(MinecraftClient client, Vec3d cameraPos, Matrix4f viewProjection,
+    private static List<Visible> cull(Minecraft client, Vec3 cameraPos, Matrix4f viewProjection,
                                       boolean reflections) {
         List<Visible> visible = new ArrayList<>();
         if (!WorldContextResolver.recognized(client)) return visible;
         VisibilitySnapshot snapshot = WynnVistaMod.refreshForRender(client);
-        String dimension = client.world.getRegistryKey().getValue().toString();
+        String dimension = client.level.dimension().identifier().toString();
         for (EffectArea area : EffectAreas.all()) {
             if (!ModConfig.areaEnabled(area.id())) continue;
             for (WorldEffect effect : area.effects()) {
@@ -301,8 +301,8 @@ public final class WorldEffects {
     }
 
     /** One effect as it is to be drawn this frame, or null when it is switched off, hidden or out of view. */
-    private static Visible seen(WorldEffect effect, MinecraftClient client, VisibilitySnapshot snapshot,
-                                String dimension, Vec3d cameraPos, Matrix4f viewProjection, boolean reflections) {
+    private static Visible seen(WorldEffect effect, Minecraft client, VisibilitySnapshot snapshot,
+                                String dimension, Vec3 cameraPos, Matrix4f viewProjection, boolean reflections) {
         if (!ModConfig.effectEnabled(effect.id()) || !effect.hasContent() || BROKEN.contains(effect.shader())) return null;
         if (!EffectRegion.shows(snapshot, true, dimension, client.player.getX(), client.player.getZ(),
                 effect.anchorX(), effect.anchorZ())) return null;
@@ -320,7 +320,7 @@ public final class WorldEffects {
     }
 
     private static void draw(List<Visible> visible, EffectFrame frame, Matrix4f viewProjection, float projectionScaleY,
-                             float cloudHeight, float viewDistance, Vector4f fogColor, Framebuffer main, int color,
+                             float cloudHeight, float viewDistance, Vector4f fogColor, RenderTarget main, int color,
                              int depth, PackWater water) {
         LodDepth.Layer lod = LodDepth.resolve();
         // WynnIris' own fog over the pack's image is known exactly, whatever the pack. What lies wholly in
@@ -354,8 +354,8 @@ public final class WorldEffects {
                 ? null : known.clouds(env, viewDistance);
         wantedPackClouds = packClouds == null ? null : packClouds.kind();
         int[] packTextures = packClouds == null ? null : IrisSupport.packCloudTextures(packClouds.kind());
-        int width = main.textureWidth;
-        int height = main.textureHeight;
+        int width = main.width;
+        int height = main.height;
         int resolvedDistance = known == null || !ModConfig.effectPackEdges() ? 0
                 : resolvedDistance(known.resolvedDistanceBuffer(), width, height);
         // What the pack's light makes of a white surface, for effects that are lit by it.
@@ -583,6 +583,7 @@ public final class WorldEffects {
         program.set("uLodOpaque", 13);
         program.set("uMirror", 0, 0);
         program.set("uSceneInverse", scene.inverse());
+        program.set("uSceneDepthParams", SceneDepth.farDepth(), SceneDepth.zeroToOne() ? 1 : 0);
         program.set("uLodInverse", lod == null ? scene.inverse() : lod.inverseViewProjection());
         program.set("uLodParams", lod == null ? 0 : 1, lod == null ? 1 : lod.clearDepth(),
                 lod != null && lod.zeroToOne() ? 1 : 0);
@@ -704,6 +705,7 @@ public final class WorldEffects {
         seeThroughProgram.set("uBefore", 3);
         seeThroughProgram.set("uAfter", 4);
         seeThroughProgram.set("uSceneInverse", inverse);
+        seeThroughProgram.set("uSceneDepthParams", SceneDepth.farDepth(), SceneDepth.zeroToOne() ? 1 : 0);
         GL30C.glBindVertexArray(vertexArray);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
         return seeThroughTexture;
@@ -1184,7 +1186,7 @@ public final class WorldEffects {
         GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_ROWS, skipRows);
         GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS, skipPixels);
         GL21C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, packBuffer);
-        FixtureBurst.savePixels(MinecraftClient.getInstance(), kind, x, y, width, height, pixels);
+        FixtureBurst.savePixels(Minecraft.getInstance(), kind, x, y, width, height, pixels);
     }
 
     private static void createLowResolution(int lowWidth, int lowHeight) {

@@ -22,7 +22,7 @@ Version 2.0.0 replaces the old distance-limiting behavior with region masking fo
 
 ## Build and isolated DH test
 
-Install Java 21 and Python 3. The Gradle build resolves the pinned Minecraft 1.21.11, Fabric, and DH 3.3.3 dependencies. From the repository root:
+Install Python 3 (Gradle fetches the Java 25 it needs). The Gradle build resolves the pinned Minecraft 26.4-rc-1, Fabric, and DH 3.4.0 (26.3 build, compile only until a 26.4 build exists) dependencies. From the repository root:
 
 ```bash
 bash gradlew build
@@ -41,7 +41,7 @@ WYNNVISTA_DH_ENGINE=BLAZE_3D bash scripts/test_dh_fixture.sh \
 
 The first run may migrate DH's SQLite schema and update coarse parent rows. The test preserves that result as a disposable reference and requires every `FullData` row to remain stable across the second run. The original master is never opened for writing. See [the implementation plan](PROJECT_UPDATE_LOD_VISIBILITY.md) for the remaining masking and visual test gates.
 
-Set `WYNNVISTA_TEST_JAVA` to a Java 21 executable to select the game runtime independently of Gradle's JDK. Each launch has a three-minute timeout. Logs and check results are saved under `run-dh/test-results/`; failures stop the script immediately. An optional fourth argument selects a DH worker count for diagnostics in the disposable installation. Omitting it retains the copied DH worker setting.
+Set `WYNNVISTA_TEST_JAVA` to a Java 25 executable to select the game runtime independently of Gradle's JDK. Each launch has a three-minute timeout. Logs and check results are saved under `run-dh/test-results/`; failures stop the script immediately. An optional fourth argument selects a DH worker count for diagnostics in the disposable installation. Omitting it retains the copied DH worker setting.
 
 `WYNNVISTA_DH_ENGINE` explicitly selects `AUTO`, `OPEN_GL`, or `BLAZE_3D` in the test client. Omitting it preserves the copied setting. OpenGL testing is deferred to a PC. See [test results and limits](TESTING_DH.md).
 
@@ -62,7 +62,7 @@ Fixture mode is off by default in ordinary installations and applies only to the
 
 ## Build and isolated Voxy test
 
-Install Java 21 and Python 3. `bash gradlew build` (or `gradlew.bat build` on Windows) resolves the pinned Minecraft, Fabric, Voxy 0.2.16-beta and Sodium 0.8.12 dependencies. The Voxy fixture works on Windows, macOS and Linux and **never writes to the source Voxy cache**: it copies a closed Wynncraft Voxy world storage (the folder containing `CURRENT`, e.g. `<profile>/.voxy/saves/play.wynncraft.com/<world id>/storage`) and that folder's parent `config.json` into a disposable superflat save under `run-voxy/`.
+Install Python 3 (Gradle fetches the Java 25 it needs). `bash gradlew build` (or `gradlew.bat build` on Windows) resolves the pinned Minecraft, Fabric, Voxy 0.2.20-beta and Sodium 0.9.4-beta.3 dependencies (26.3 builds, compile only until 26.4 builds exist). The Voxy fixture works on Windows, macOS and Linux and **never writes to the source Voxy cache**: it copies a closed Wynncraft Voxy world storage (the folder containing `CURRENT`, e.g. `<profile>/.voxy/saves/play.wynncraft.com/<world id>/storage`) and that folder's parent `config.json` into a disposable superflat save under `run-voxy/`.
 
 ```bash
 python scripts/lod_fixture.py --backend voxy create-world --reset
@@ -75,10 +75,10 @@ Close Minecraft before copying a cache. `scripts/loader_smoke.py neither|dh|voxy
 
 ## Development requirements
 
-- Minecraft 1.21.11
-- Fabric Loader 0.18.1 or higher
+- Minecraft 26.4-rc-1
+- Fabric Loader 0.20.1 or higher
 - Fabric API
-- Java 21
+- Java 25
 - Distant Horizons 3.3.3 or Voxy 0.2.16-beta (with Sodium 0.8.12) for the isolated fixture runs
 - Cloth Config
 - Mod Menu

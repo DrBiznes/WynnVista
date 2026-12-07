@@ -15,9 +15,9 @@ class DhBlazeShaderPatchTest {
     void patchesPinnedVertexAndFragmentPair() throws IOException {
         String vertex = patch("terrain/blaze/vert.vsh", DhBlazeShaderPatch.VERTEX);
         String fragment = patch("terrain/blaze/frag.fsh", DhBlazeShaderPatch.FRAGMENT);
-        assertTrue(vertex.contains("layout(location = 7) out vec2 wynnvistaWorldXZ;"));
-        assertTrue(vertex.contains("wynnvistaWorldXZ = vec2(vPosition.xz) + uModelOffset.xz;"));
-        assertTrue(fragment.contains("layout(location = 7) in vec2 wynnvistaWorldXZ;"));
+        assertTrue(vertex.contains("layout(location = 9) out vec2 wynnvistaWorldXZ;"));
+        assertTrue(vertex.contains("wynnvistaWorldXZ = vPosition.xz + vec2(uModelOffset.xz);"));
+        assertTrue(fragment.contains("layout(location = 9) in vec2 wynnvistaWorldXZ;"));
         assertTrue(fragment.contains("if (!allowed) discard;"));
         assertTrue(fragment.indexOf("if (!allowed) discard;") < fragment.indexOf("fragColor = vertexColor;"));
     }

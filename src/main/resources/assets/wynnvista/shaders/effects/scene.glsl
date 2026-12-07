@@ -6,10 +6,11 @@ uniform sampler2D uLodDepth;
 uniform sampler3D uNoise;
 uniform sampler2D uFogProbe;  // written by fog_probe.fsh: the fog measurement, then the sky's colour in SKY_BANDS bands of elevation, each with the effect's own brightness when it was seen; second row: its bright parts
 uniform sampler2D uTerrainDepth;  // vanilla depth as it was before a cloud mod drew its clouds into it
-uniform sampler2D uCloudDepth;    // depth of that cloud layer alone, 1 where it wrote none
+uniform sampler2D uCloudDepth;    // depth of that cloud layer alone, the far value (uSceneDepthParams.x) where it wrote none
 uniform sampler2D uCloudColor;    // the cloud layer alone: premultiplied colour, opacity in alpha
 
 uniform mat4 uSceneInverse;   // vanilla NDC -> camera-relative world
+uniform vec2 uSceneDepthParams;  // the vanilla depth: x: its value at the far plane, which is its clear value (0 with Minecraft's reversed depth, 1 otherwise), y: 1 when depth is NDC z directly, 0 when NDC z is 2 * depth - 1
 uniform mat4 uLodInverse;     // LOD NDC -> camera-relative world
 uniform vec3 uLodParams;      // x: 1 when a LOD depth is bound, y: its clear value, z: 1 when depth is NDC z directly
 uniform vec3 uCloudParams;    // x: 1 when a cloud mod's layer is bound, 2 when a shader pack's clouds are (uCloudColor then holds r: distance in blocks, a: opacity), y: 1 when the image holds the layer's colour unchanged, z: its height above the camera
@@ -60,9 +61,25 @@ vec3 unproject(mat4 toWorld, vec3 ndc) {
     return p.xyz / p.w;
 }
 
+/** NDC z of a vanilla depth value. */
+float sceneNdc(float depth) {
+    return uSceneDepthParams.y > 0.5 ? depth : depth * 2.0 - 1.0;
+}
+
+/** Whether a vanilla depth value is something drawn rather than the cleared sky. */
+bool sceneHit(float depth) {
+    return abs(depth - uSceneDepthParams.x) > 2.0e-7;
+}
+
+/** Whether vanilla depth `a` is nearer the camera than `b` by more than `margin`. */
+bool sceneNearer(float a, float b, float margin) {
+    return uSceneDepthParams.x > 0.5 ? a < b - margin : a > b + margin;
+}
+
 /** Unit view ray of this pixel in camera-relative world space; the camera is the origin. */
 vec3 viewRay(vec2 ndc) {
-    return normalize(unproject(uSceneInverse, vec3(ndc, 1.0)) - unproject(uSceneInverse, vec3(ndc, -1.0)));
+    return normalize(unproject(uSceneInverse, vec3(ndc, sceneNdc(uSceneDepthParams.x)))
+            - unproject(uSceneInverse, vec3(ndc, sceneNdc(1.0 - uSceneDepthParams.x))));
 }
 
 /** Where the ray from rayOrigin is inside the effect's bounding box; empty (x >= y) when it misses. */
@@ -88,11 +105,11 @@ float depthDistance(vec2 uv, vec2 ndc) {
     if (uCloudParams.x > 0.5 && uCloudParams.x < 1.5) {
         // Where the vanilla depth is a cloud's, the terrain behind it is in the copy made before the clouds.
         ivec2 texel = ivec2(uv * vec2(textureSize(uCloudDepth, 0)));
-        if (depth >= texelFetch(uCloudDepth, texel, 0).r - 1.0e-6) depth = texelFetch(uTerrainDepth, texel, 0).r;
+        if (!sceneNearer(depth, texelFetch(uCloudDepth, texel, 0).r, 1.0e-6)) depth = texelFetch(uTerrainDepth, texel, 0).r;
     }
     // Sky, and LOD depth that Voxy clamps onto the vanilla far plane, are not real vanilla hits.
-    if (depth < 0.9999998) {
-        nearest = length(unproject(uSceneInverse, vec3(ndc, depth * 2.0 - 1.0)));
+    if (sceneHit(depth)) {
+        nearest = length(unproject(uSceneInverse, vec3(ndc, sceneNdc(depth))));
     }
     if (uLodParams.x > 0.5) {
         float lod = texelFetch(uLodDepth, ivec2(uv * vec2(textureSize(uLodDepth, 0))), 0).r;
@@ -430,10 +447,10 @@ float cloudDistance(vec2 uv, vec2 ndc, vec3 dir, out vec4 cloud) {
     }
     if (cloud.a <= 0.0) return INF;
     float depth = texelFetch(uCloudDepth, texel, 0).r;
-    if (depth < 0.9999998) return length(unproject(uSceneInverse, vec3(ndc, depth * 2.0 - 1.0)));
+    if (sceneHit(depth)) return length(unproject(uSceneInverse, vec3(ndc, sceneNdc(depth))));
     // Clouds past the far plane have no depth of their own: they are where the ray meets the layer's height.
     float t = uCloudParams.z / dir.y;
-    return t > 0.0 ? t : length(unproject(uSceneInverse, vec3(ndc, 1.0)));
+    return t > 0.0 ? t : length(unproject(uSceneInverse, vec3(ndc, sceneNdc(uSceneDepthParams.x))));
 }
 
 /**
@@ -617,13 +634,13 @@ bool translucentSurface(vec2 uv, vec2 ndc, out vec3 point) {
         }
     }
     float depth = texelFetch(uSceneDepth, ivec2(uv * vec2(textureSize(uSceneDepth, 0))), 0).r;
-    if (depth < 0.9999998) {
-        vec3 hit = unproject(uSceneInverse, vec3(ndc, depth * 2.0 - 1.0));
+    if (sceneHit(depth)) {
+        vec3 hit = unproject(uSceneInverse, vec3(ndc, sceneNdc(depth)));
         // Voxy also writes its LODs into the vanilla depth, after the copy without translucents was taken.
         // Only a hit clearly nearer than the LOD is the vanilla world's.
         if (length(hit) < nearest * 0.98 - 0.5) {
             point = hit;
-            translucent = texelFetch(uOpaqueDepth, ivec2(uv * vec2(textureSize(uOpaqueDepth, 0))), 0).r > depth;
+            translucent = sceneNearer(depth, texelFetch(uOpaqueDepth, ivec2(uv * vec2(textureSize(uOpaqueDepth, 0))), 0).r, 0.0);
         }
     }
     return translucent;

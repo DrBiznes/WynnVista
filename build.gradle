@@ -1,5 +1,5 @@
 plugins {
-    id 'fabric-loom' version '1.16.1'
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
     id 'maven-publish'
 }
 
@@ -61,42 +61,45 @@ repositories {
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation 'com.google.code.gson:gson:2.8.9'
 
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
     // Distant Horizons API (optional - compile only)
     compileOnly "maven.modrinth:distanthorizonsapi:${project.dh_api_version}"
-    modCompileOnly "maven.modrinth:distanthorizons:${project.dh_mod_version}"
+    compileOnly "maven.modrinth:distanthorizons:${project.dh_mod_version}"
 
-    // Distant Horizons mod (runtime only for testing)
-    // Enable with -PlodBackend=dh (or both) for an isolated development run.
+    // Distant Horizons mod (runtime only for testing). DH has only a 26.3 build so far; compiled against it.
+    // Enable with -PlodBackend=dh (or both) for an isolated development run (blocked until a 26.4 build exists).
 
     if (project.findProperty('lodBackend') in ['dh', 'both']) {
-        modRuntimeOnly "maven.modrinth:distanthorizons:${project.dh_mod_version}"
+        runtimeOnly "maven.modrinth:distanthorizons:${project.dh_mod_version}"
     }
 
     // WynnIris (optional - compile only; mixin targets for the Iris shader-pack paths).
-    // Enable with -Piris=true for an isolated development run (any lodBackend).
-    modCompileOnly "maven.modrinth:wynniris:${project.wynniris_artifact_version}"
+    // WynnIris has no 26.x build yet, so the mixins compile against upstream Iris for 26.3 (the closest available
+    // API; WynnIris is an Iris fork with the same packages). Switch back to WynnIris once it publishes a 26.4 build.
+    compileOnly "maven.modrinth:iris:${project.iris_compile_version}"
+    // Enable with -Piris=true for an isolated development run (any lodBackend). Off for now: no WynnIris or Sodium
+    // build for 26.4 exists, so the 1.21.11 artifacts this wires up cannot load.
     if (project.findProperty('iris') == 'true') {
-        modRuntimeOnly "maven.modrinth:wynniris:${project.wynniris_artifact_version}"
-        modRuntimeOnly "maven.modrinth:sodium:${project.sodium_version}"
+        runtimeOnly "maven.modrinth:wynniris:${project.wynniris_artifact_version}"
+        runtimeOnly "maven.modrinth:sodium:${project.sodium_version}"
         // Loom does not load WynnIris's jar-in-jar libraries in a development run.
         runtimeOnly "org.antlr:antlr4-runtime:4.13.1"
         runtimeOnly "io.github.douira:glsl-transformer:3.0.0-pre3"
         runtimeOnly "org.anarres:jcpp:1.4.14"
     }
 
-    // Voxy (optional - compile only; Sodium supplies types in Voxy's signatures).
-    // Enable with -PlodBackend=voxy (or both) for an isolated development run.
-    modCompileOnly "maven.modrinth:voxy:${project.voxy_artifact_version}"
-    modCompileOnly "maven.modrinth:sodium:${project.sodium_version}"
+    // Voxy (optional - compile only; Sodium supplies types in Voxy's signatures). Voxy and Sodium have only 26.3
+    // builds so far; compiled against those.
+    // Enable with -PlodBackend=voxy (or both) for an isolated development run (blocked until 26.4 builds exist).
+    compileOnly "maven.modrinth:voxy:${project.voxy_artifact_version}"
+    compileOnly "maven.modrinth:sodium:${project.sodium_version}"
     if (project.findProperty('lodBackend') in ['voxy', 'both']) {
-        modRuntimeOnly "maven.modrinth:voxy:${project.voxy_artifact_version}"
-        modRuntimeOnly "maven.modrinth:sodium:${project.sodium_version}"
+        runtimeOnly "maven.modrinth:voxy:${project.voxy_artifact_version}"
+        runtimeOnly "maven.modrinth:sodium:${project.sodium_version}"
         // Loom does not load Voxy's jar-in-jar libraries in a development run; supply them (same versions Voxy bundles).
         def lwjglNatives = org.gradle.internal.os.OperatingSystem.current().isWindows() ? "natives-windows"
                 : org.gradle.internal.os.OperatingSystem.current().isMacOsX() ? "natives-macos-arm64" : "natives-linux"
@@ -111,12 +114,13 @@ dependencies {
     }
 
     // Better Clouds (optional - not compiled against; its renderer is hooked by name).
-    // Enable with -PbetterClouds=true for an isolated development run (any lodBackend).
+    // Enable with -PbetterClouds=true for an isolated development run (any lodBackend). Blocked for now: Better Clouds
+    // has only 26.3 builds. The library versions below are the ones its 1.21.11 build bundled; recheck them.
     if (project.findProperty('betterClouds') == 'true') {
-        modRuntimeOnly "maven.modrinth:better-clouds:${project.betterclouds_artifact_version}"
-        modRuntimeOnly "maven.modrinth:yacl:${project.yacl_artifact_version}"
+        runtimeOnly "maven.modrinth:better-clouds:${project.betterclouds_artifact_version}"
+        runtimeOnly "maven.modrinth:yacl:${project.yacl_artifact_version}"
         // Loom does not load their jar-in-jar libraries in a development run; supply them (same versions they bundle).
-        modRuntimeOnly "com.github.bawnorton.mixinsquared:mixinsquared-fabric:0.2.0"
+        runtimeOnly "com.github.bawnorton.mixinsquared:mixinsquared-fabric:0.2.0"
         runtimeOnly "gs.mclo:api:5.0.0"
         runtimeOnly "org.quiltmc.parsers:json:0.2.1"
         runtimeOnly "org.quiltmc.parsers:gson:0.2.1"
@@ -124,10 +128,10 @@ dependencies {
     }
 
     // ModMenu
-    modImplementation "com.terraformersmc:modmenu:${project.modmenu_version}"
+    implementation "com.terraformersmc:modmenu:${project.modmenu_version}"
 
-    // Cloth Config
-    modApi("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+    // Cloth Config (only a 26.3 build exists so far)
+    api("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
         exclude(group: "net.fabricmc.fabric-api")
     }
 
@@ -164,11 +168,14 @@ processResources {
 }
 
 tasks.withType(JavaCompile).configureEach {
-    it.options.release = 21
+    it.options.release = 25
 }
 
 java {
     withSourcesJar()
+
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
 }
 
 jar {

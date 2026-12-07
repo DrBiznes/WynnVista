@@ -2,6 +2,7 @@ package me.jamino.wynndhrangelimiter.compat.betterclouds;
 
 import me.jamino.wynndhrangelimiter.compat.iris.IrisSupport;
 import me.jamino.wynndhrangelimiter.effects.CloudLayer;
+import me.jamino.wynndhrangelimiter.effects.SceneDepth;
 import me.jamino.wynndhrangelimiter.effects.WorldEffects;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
@@ -131,7 +132,7 @@ public final class BetterCloudsLayer implements CloudLayer.Provider {
                 GL11C.glDepthMask(true);
                 GL11C.glColorMask(true, true, true, true);
                 GL11C.glClearColor(0, 0, 0, 0);
-                GL11C.glClearDepth(1);
+                GL11C.glClearDepth(SceneDepth.farDepth());
                 GL11C.glClear(GL11C.GL_COLOR_BUFFER_BIT | GL11C.GL_DEPTH_BUFFER_BIT);
                 GL11C.glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
                 GL11C.glClearDepth(clearDepth);

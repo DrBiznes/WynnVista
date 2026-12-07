@@ -1,7 +1,5 @@
 package me.jamino.wynndhrangelimiter.debug;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.util.ScreenshotRecorder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,6 +13,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 
 /**
  * Fixture runs only: saves runs of consecutive rendered frames, and flies the camera at a steady speed, so that
@@ -50,11 +50,11 @@ public final class FixtureBurst {
     private FixtureBurst() {}
 
     /** Once per world tick of the fixture. */
-    public static void tick(MinecraftClient client, int worldTick) {
+    public static void tick(Minecraft client, int worldTick) {
         if (bursts == null) parse();
         Integer frames = bursts.get(worldTick);
         if (frames != null) {
-            client.options.hudHidden = true;
+            if (!client.gui.hud.isHidden()) client.gui.hud.toggle();
             burstTick = worldTick;
             framesLeft = frames;
             frame = 0;
@@ -63,20 +63,20 @@ public final class FixtureBurst {
         if (client.player == null) return;
         for (Flight flight : flights) {
             if (worldTick >= flight.from && worldTick < flight.to) {
-                client.player.setVelocity(flight.x, flight.y, flight.z);
-                client.player.setYaw(client.player.getYaw() + flight.yaw);
-                client.player.setPitch(client.player.getPitch() + flight.pitch);
+                client.player.setDeltaMovement(flight.x, flight.y, flight.z);
+                client.player.setYRot(client.player.getYRot() + flight.yaw);
+                client.player.setXRot(client.player.getXRot() + flight.pitch);
             }
         }
     }
 
     /** Once per rendered frame, when the world image is finished. */
-    public static void frame(MinecraftClient client) {
+    public static void frame(Minecraft client) {
         if (framesLeft <= 0) return;
         String prefix = System.getProperty("wynnvista.fixture.capturePrefix", "burst");
         String name = String.format("%s-b%d-f%02d.png", prefix, burstTick, frame++);
         framesLeft--;
-        ScreenshotRecorder.saveScreenshot(client.runDirectory, name, client.getFramebuffer(), 1, message -> {});
+        Screenshot.grab(client.gameDirectory, name, client.gameRenderer.mainRenderTarget(), 1, message -> {});
     }
 
     /** True while the pack's cloud layer of the frame being drawn is wanted ({@link #savePixels}). */
@@ -96,10 +96,10 @@ public final class FixtureBurst {
     }
 
     /** Saves a rectangle of pixels read this frame as {@code <frame>.<kind>}; {@code rgba} holds them row by row. */
-    public static void savePixels(MinecraftClient client, String kind, int x, int y, int width, int height,
+    public static void savePixels(Minecraft client, String kind, int x, int y, int width, int height,
                                   FloatBuffer rgba) {
         String prefix = System.getProperty("wynnvista.fixture.capturePrefix", "burst");
-        Path file = client.runDirectory.toPath().resolve("screenshots")
+        Path file = client.gameDirectory.toPath().resolve("screenshots")
                 .resolve(String.format("%s-b%d-f%02d.%s", prefix, burstTick, frame, kind));
         ByteBuffer out = ByteBuffer.allocate(16 + width * height * 16).order(ByteOrder.LITTLE_ENDIAN);
         out.putInt(x).putInt(y).putInt(width).putInt(height);

@@ -9,7 +9,7 @@ import me.jamino.wynndhrangelimiter.compat.voxy.VoxyMaskState;
 import me.jamino.wynndhrangelimiter.compat.voxy.VoxyMaskUniforms;
 import me.jamino.wynndhrangelimiter.compat.voxy.VoxyShaderPatch;
 import me.jamino.wynndhrangelimiter.visibility.VisibilitySnapshot;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL41C;
 import org.slf4j.Logger;
@@ -78,7 +78,7 @@ public abstract class MixinVoxyMDICSectionRenderer {
             WYNNVISTA_LOGGER.info("Voxy terrain mask now covers viewport #{} (base section {}, {})",
                     wynnvista$viewports.size(), viewport.section.x, viewport.section.z);
         }
-        wynnvista$snapshot = WynnVistaMod.refreshForRender(MinecraftClient.getInstance());
+        wynnvista$snapshot = WynnVistaMod.refreshForRender(Minecraft.getInstance());
         wynnvista$upload(viewport);
         if (wynnvista$exact && wynnvista$snapshot.revision() != wynnvista$loggedOpaque) {
             wynnvista$loggedOpaque = wynnvista$snapshot.revision();

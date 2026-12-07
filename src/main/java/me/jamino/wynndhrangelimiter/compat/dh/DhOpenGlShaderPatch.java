@@ -1,6 +1,6 @@
 package me.jamino.wynndhrangelimiter.compat.dh;
 
-/** Checked edits to DH 3.3.3's stock OpenGL terrain shaders. */
+/** Checked edits to DH 3.4.0's stock OpenGL terrain shaders. */
 public final class DhOpenGlShaderPatch {
     public static final String VERTEX = "assets/distanthorizons/shaders/terrain/gl/vert.vert";
     public static final String FRAGMENT = "assets/distanthorizons/shaders/terrain/gl/frag.frag";
@@ -16,8 +16,8 @@ public final class DhOpenGlShaderPatch {
         if (VERTEX.equals(path)) {
             result = replaceOnce(result, "out vec3 vertexWorldPos;",
                     "out vec3 vertexWorldPos;\nout vec2 wynnvistaCameraRelativeXZ;");
-            result = replaceOnce(result, "vertexWorldPos = vPosition.xyz + uModelOffset;",
-                    "wynnvistaCameraRelativeXZ = vec2(vPosition.xz) + uModelOffset.xz;\n    vertexWorldPos = vPosition.xyz + uModelOffset;");
+            result = replaceOnce(result, "vertexWorldPos = position + uModelOffset;",
+                    "wynnvistaCameraRelativeXZ = position.xz + uModelOffset.xz;\n    vertexWorldPos = position + uModelOffset;");
         } else {
             result = replaceOnce(result, "in vec3 vertexWorldPos;",
                     "in vec3 vertexWorldPos;\nin vec2 wynnvistaCameraRelativeXZ;");

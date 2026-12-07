@@ -1,10 +1,9 @@
 package me.jamino.wynndhrangelimiter.mixin.client;
 
+import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
 import me.jamino.wynndhrangelimiter.effects.SceneDepth;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.client.texture.GlTexture;
-import org.objectweb.asm.Opcodes;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -12,25 +11,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Keeps the world's depth from just before and just after the game draws its translucent blocks, so that the
- * world effects can be seen through glass (see {@link SceneDepth}). Both are in the main pass, set up in
- * {@code renderMain}: translucent blocks are drawn right after the water mask, and the tripwire layer right
- * after them.
+ * world effects can be seen through glass (see {@link SceneDepth}). Both are in the main pass, in
+ * {@code executeClassicTransparency}: the translucent terrain group is drawn there into the main target's
+ * depth. With improved transparency the translucent blocks are drawn by {@code executeOit} instead and these
+ * do not run.
  */
-@Mixin(WorldRenderer.class)
+@Mixin(LevelRenderer.class)
 public abstract class MixinWorldRendererTranslucentDepth {
-    @Inject(method = "method_62214", at = @At(value = "FIELD", opcode = Opcodes.GETSTATIC,
-            target = "Lnet/minecraft/client/render/BlockRenderLayerGroup;TRANSLUCENT:Lnet/minecraft/client/render/BlockRenderLayerGroup;"))
+    @Inject(method = "executeClassicTransparency", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender$ImprovedFogTextures;ZZ)V"))
     private void wynnvista$keepDepthBeforeTranslucent(CallbackInfo ci) {
-        if (MinecraftClient.getInstance().getFramebuffer().getDepthAttachment() instanceof GlTexture depth) {
-            SceneDepth.keepBeforeTranslucent(depth.getGlId());
+        if (Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture()
+                instanceof FrameBufferAttachment depth) {
+            SceneDepth.keepBeforeTranslucent(depth.glId());
         }
     }
 
-    @Inject(method = "method_62214", at = @At(value = "FIELD", opcode = Opcodes.GETSTATIC,
-            target = "Lnet/minecraft/client/render/BlockRenderLayerGroup;TRIPWIRE:Lnet/minecraft/client/render/BlockRenderLayerGroup;"))
+    @Inject(method = "executeClassicTransparency", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender$ImprovedFogTextures;ZZ)V",
+            shift = At.Shift.AFTER))
     private void wynnvista$keepDepthAfterTranslucent(CallbackInfo ci) {
-        if (MinecraftClient.getInstance().getFramebuffer().getDepthAttachment() instanceof GlTexture depth) {
-            SceneDepth.keepAfterTranslucent(depth.getGlId());
+        if (Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture()
+                instanceof FrameBufferAttachment depth) {
+            SceneDepth.keepAfterTranslucent(depth.glId());
         }
     }
 }

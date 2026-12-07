@@ -35,7 +35,7 @@ public final class IrisCloudCapture {
         if (kind == null || !kind.afterDeferred() || kind.first() >= targets.getRenderTargetCount()) return;
         RenderTarget buffer = targets.get(kind.first());
         if (buffer == null) return;
-        int from = flipped.contains(kind.first()) ? buffer.getAltTexture() : buffer.getMainTexture();
+        int from = IrisPackOptions.glId(buffer.getTextureView(flipped.contains(kind.first()), false));
         if (from <= 0 || buffer.getWidth() <= 0 || buffer.getHeight() <= 0) return;
 
         // Iris and Minecraft cache what is bound, so everything touched is read back and put back.

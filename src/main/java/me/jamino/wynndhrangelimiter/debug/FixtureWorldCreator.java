@@ -1,12 +1,12 @@
 package me.jamino.wynndhrangelimiter.debug;
 
 import me.jamino.wynndhrangelimiter.mixin.client.InvokerCreateWorldScreen;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.TitleScreen;
-import net.minecraft.client.gui.screen.world.CreateWorldScreen;
-import net.minecraft.client.gui.screen.world.WorldCreator;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.gen.WorldPresets;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,30 +27,30 @@ public final class FixtureWorldCreator {
     }
 
     /** Called every client tick while a world is requested; returns true once creation has been started. */
-    public static boolean tick(MinecraftClient client) {
+    public static boolean tick(Minecraft client) {
         String name = System.getProperty("wynnvista.fixture.createWorld");
         if (name == null || confirmed) return confirmed;
-        if (!opened && client.currentScreen instanceof TitleScreen) {
+        if (!opened && client.gui.screen() instanceof TitleScreen) {
             opened = true;
             LOGGER.info("Opening world creation for fixture save: {}", name);
-            CreateWorldScreen.show(client, () -> {});
+            CreateWorldScreen.openFresh(client, () -> {});
             return false;
         }
-        if (opened && client.currentScreen instanceof CreateWorldScreen screen) {
-            WorldCreator creator = screen.getWorldCreator();
-            creator.setWorldName(name);
-            creator.setGameMode(WorldCreator.Mode.CREATIVE);
-            creator.setCheatsEnabled(true);
+        if (opened && client.gui.screen() instanceof CreateWorldScreen screen) {
+            WorldCreationUiState creator = screen.getUiState();
+            creator.setName(name);
+            creator.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
+            creator.setAllowCommands(true);
             creator.setDifficulty(Difficulty.PEACEFUL);
             creator.setGenerateStructures(false);
-            creator.setBonusChestEnabled(false);
+            creator.setBonusChest(false);
             creator.setSeed(SEED);
-            WorldCreator.WorldType flat = creator.getNormalWorldTypes().stream()
-                    .filter(type -> type.preset() != null && type.preset().matchesKey(WorldPresets.FLAT))
+            WorldCreationUiState.WorldTypeEntry flat = creator.getNormalPresetList().stream()
+                    .filter(type -> type.preset() != null && type.preset().is(WorldPresets.FLAT))
                     .findFirst().orElseThrow(() -> new IllegalStateException("Superflat preset not offered"));
             creator.setWorldType(flat);
             confirmed = true;
-            LOGGER.info("Creating superflat fixture save '{}' (seed '{}')", creator.getWorldDirectoryName(), SEED);
+            LOGGER.info("Creating superflat fixture save '{}' (seed '{}')", creator.getTargetFolder(), SEED);
             ((InvokerCreateWorldScreen) screen).wynnvista$createLevel();
         }
         return confirmed;

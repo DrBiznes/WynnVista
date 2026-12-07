@@ -2,9 +2,8 @@ package me.jamino.wynndhrangelimiter.visibility;
 
 import me.jamino.wynndhrangelimiter.ModConfig;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.WorldSavePath;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.storage.LevelResource;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.InvalidPathException;
@@ -17,11 +16,11 @@ public final class WorldContextResolver {
 
     private WorldContextResolver() {}
 
-    public static Resolution resolve(MinecraftClient client) {
-        if (client.world == null || !ModConfig.maskingEnabled()) {
+    public static Resolution resolve(Minecraft client) {
+        if (client.level == null || !ModConfig.maskingEnabled()) {
             return new Resolution("", "", MaskMode.PASSTHROUGH, false);
         }
-        String dimension = client.world.getRegistryKey().getValue().toString();
+        String dimension = client.level.dimension().identifier().toString();
         boolean fixture = isFixture(client);
         boolean recognized = fixture || recognized(client);
         String token = fixture ? fixturePath().toString() : host(client);
@@ -39,8 +38,8 @@ public final class WorldContextResolver {
      * Whether the world is masked and gets world effects: a Wynncraft server, the fixture, or a replay.
      * Other servers and ordinary singleplayer are left alone.
      */
-    public static boolean recognized(MinecraftClient client) {
-        if (client.getCurrentServerEntry() != null) return RegionPolicy.isWynncraftHost(host(client));
+    public static boolean recognized(Minecraft client) {
+        if (client.getCurrentServer() != null) return RegionPolicy.isWynncraftHost(host(client));
         return isReplay(client) || isFixture(client);
     }
 
@@ -48,25 +47,25 @@ public final class WorldContextResolver {
      * Whether a ReplayMod or Flashback replay is playing. Which server it was recorded on is not asked: anyone
      * watching a replay with WynnVista installed is taken to be watching Wynncraft.
      */
-    public static boolean isReplay(MinecraftClient client) {
+    public static boolean isReplay(Minecraft client) {
         // ReplayMod plays from a file, with neither a server entry nor an integrated server.
-        if (!client.isIntegratedServerRunning()) {
-            return client.getCurrentServerEntry() == null && FabricLoader.getInstance().isModLoaded("replaymod");
+        if (!client.hasSingleplayerServer()) {
+            return client.getCurrentServer() == null && FabricLoader.getInstance().isModLoaded("replaymod");
         }
         // Flashback plays from an integrated server of its own.
-        return client.getServer() != null && FLASHBACK_REPLAY_SERVER.equals(client.getServer().getClass().getName());
+        return client.getSingleplayerServer() != null && FLASHBACK_REPLAY_SERVER.equals(client.getSingleplayerServer().getClass().getName());
     }
 
     /** The address of the server connected to, which names the world; empty in singleplayer and in replays. */
-    public static String host(MinecraftClient client) {
-        return client.getCurrentServerEntry() == null ? "" : client.getCurrentServerEntry().address;
+    public static String host(Minecraft client) {
+        return client.getCurrentServer() == null ? "" : client.getCurrentServer().ip;
     }
 
-    public static boolean isFixture(MinecraftClient client) {
-        if (!ModConfig.fixtureEnabled() || !client.isIntegratedServerRunning()
-                || client.getServer() == null || fixturePath() == null) return false;
+    public static boolean isFixture(Minecraft client) {
+        if (!ModConfig.fixtureEnabled() || !client.hasSingleplayerServer()
+                || client.getSingleplayerServer() == null || fixturePath() == null) return false;
         try {
-            Path current = client.getServer().getSavePath(WorldSavePath.ROOT).toRealPath();
+            Path current = client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toRealPath();
             return current.equals(fixturePath().toRealPath());
         } catch (IOException e) {
             return false;

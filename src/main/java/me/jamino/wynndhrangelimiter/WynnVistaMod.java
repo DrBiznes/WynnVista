@@ -13,8 +13,8 @@ import me.jamino.wynndhrangelimiter.visibility.VisibilityService;
 import me.jamino.wynndhrangelimiter.visibility.VisibilitySnapshot;
 import me.jamino.wynndhrangelimiter.visibility.WorldContextResolver;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,7 +52,7 @@ public final class WynnVistaMod {
         }
     }
 
-    void onPlayerJoin(MinecraftClient client) {
+    void onPlayerJoin(Minecraft client) {
         VisibilityService.reset();
         refresh(client);
     }
@@ -61,11 +61,11 @@ public final class WynnVistaMod {
         VisibilityService.reset();
     }
 
-    void onClientTick(MinecraftClient client) {
+    void onClientTick(Minecraft client) {
         refresh(client);
     }
 
-    public static VisibilitySnapshot refreshForRender(MinecraftClient client) {
+    public static VisibilitySnapshot refreshForRender(Minecraft client) {
         WorldContextResolver.Resolution context = WorldContextResolver.resolve(client);
         VisibilitySnapshot before = VisibilityService.current();
         VisibilitySnapshot after = VisibilityService.publish(
@@ -75,8 +75,7 @@ public final class WynnVistaMod {
                     after.revision(), after.mode(), after.dimension(), context.fixture(), after.worldToken());
             if ((dhSupported || voxySupported) && ModConfig.shouldShowMessage() && client.player != null
                     && after.mode() != MaskMode.PASSTHROUGH && lifted(before.mode()) != lifted(after.mode())) {
-                client.player.sendMessage(Text.literal(lifted(after.mode()) ? "The Fog lifts." : "The Fog descends."),
-                        false);
+                client.player.sendSystemMessage(Component.literal(lifted(after.mode()) ? "The Fog lifts." : "The Fog descends."));
             }
         }
         return after;
@@ -87,7 +86,7 @@ public final class WynnVistaMod {
         return mode != MaskMode.NONE && mode != MaskMode.PASSTHROUGH;
     }
 
-    private void refresh(MinecraftClient client) {
+    private void refresh(Minecraft client) {
         refreshForRender(client);
     }
 }

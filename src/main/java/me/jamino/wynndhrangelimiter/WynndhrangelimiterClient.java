@@ -5,9 +5,9 @@ import me.jamino.wynndhrangelimiter.debug.FixtureWorldCreator;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.TitleScreen;
-import net.minecraft.client.util.ScreenshotRecorder;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,16 +54,16 @@ public class WynndhrangelimiterClient implements ClientModInitializer {
         });
     }
 
-    private static void autoOpenFixture(MinecraftClient client) {
+    private static void autoOpenFixture(Minecraft client) {
         String saveName = System.getProperty("wynnvista.fixture.autoload");
         if (fixtureAutoOpenAttempted || saveName == null) return;
         if (++fixtureAutoOpenTicks % 100 == 1) {
             LOGGER.info("Fixture autoload: tick={}, enabled={}, screen={}, loaded={}",
                     fixtureAutoOpenTicks, ModConfig.fixtureEnabled(),
-                    client.currentScreen == null ? "null" : client.currentScreen.getClass().getName(),
-                    client.isFinishedLoading());
+                    client.gui.screen() == null ? "null" : client.gui.screen().getClass().getName(),
+                    client.isGameLoadFinished());
         }
-        if (!ModConfig.fixtureEnabled() || !(client.currentScreen instanceof TitleScreen)) return;
+        if (!ModConfig.fixtureEnabled() || !(client.gui.screen() instanceof TitleScreen)) return;
         var fixturePath = me.jamino.wynndhrangelimiter.visibility.WorldContextResolver.fixturePath();
         if (fixturePath == null || !saveName.equals(fixturePath.getFileName().toString())) {
             LOGGER.warn("Autoload save name differs from designated fixture; skipping");
@@ -72,12 +72,12 @@ public class WynndhrangelimiterClient implements ClientModInitializer {
         }
         fixtureAutoOpenAttempted = true;
         LOGGER.info("Auto-opening isolated DH fixture: {}", saveName);
-        client.createIntegratedServerLoader().start(saveName, () -> {});
+        client.createWorldOpenFlows().openWorld(saveName, () -> {});
     }
 
-    private static void autoStopFixture(MinecraftClient client) {
+    private static void autoStopFixture(Minecraft client) {
         int limit = Integer.getInteger("wynnvista.fixture.autostopTicks", 0);
-        if (limit <= 0 || client.world == null
+        if (limit <= 0 || client.level == null
                 || !me.jamino.wynndhrangelimiter.visibility.WorldContextResolver.isFixture(client)) return;
         fixtureWorldTicks++;
         runFixtureTimeline(client);
@@ -85,27 +85,27 @@ public class WynndhrangelimiterClient implements ClientModInitializer {
         String commands = System.getProperty("wynnvista.fixture.commands");
         if (fixtureWorldTicks == 40 && !fixtureCommandsSent && commands != null) {
             fixtureCommandsSent = true;
-            client.getServer().execute(() -> {
+            client.getSingleplayerServer().execute(() -> {
                 for (String command : commands.split("\\|")) {
-                    client.getServer().getCommandManager().parseAndExecute(
-                            client.getServer().getCommandSource(), command.trim());
+                    client.getSingleplayerServer().getCommands().performPrefixedCommand(
+                            client.getSingleplayerServer().createCommandSourceStack(), command.trim());
                 }
             });
         }
         String screenshot = System.getProperty("wynnvista.fixture.screenshot");
-        if (fixtureWorldTicks == 200 && screenshot != null) client.options.hudHidden = true;
+        if (fixtureWorldTicks == 200 && screenshot != null && !client.gui.hud.isHidden()) client.gui.hud.toggle();
         if (fixtureWorldTicks == 250 && !fixtureScreenshotTaken && screenshot != null) {
             fixtureScreenshotTaken = true;
-            ScreenshotRecorder.saveScreenshot(client.runDirectory, screenshot,
-                    client.getFramebuffer(), 1, message -> LOGGER.info("Fixture screenshot: {}", message.getString()));
+            Screenshot.grab(client.gameDirectory, screenshot,
+                    client.gameRenderer.mainRenderTarget(), 1, message -> LOGGER.info("Fixture screenshot: {}", message.getString()));
         }
         if (fixtureWorldTicks == limit) {
             LOGGER.info("Fixture smoke test completed after {} world ticks; shutting down normally", limit);
-            client.scheduleStop();
+            client.stop();
         }
     }
 
-    private static void runFixtureTimeline(MinecraftClient client) {
+    private static void runFixtureTimeline(Minecraft client) {
         if (fixtureTimeline == null) {
             fixtureTimeline = new HashMap<>();
             fixtureCaptureTicks = new HashSet<>();
@@ -134,15 +134,15 @@ public class WynndhrangelimiterClient implements ClientModInitializer {
             // Iris' own key does, in the middle of a run.
             if (command.equals("shaders on") || command.equals("shaders off")) {
                 me.jamino.wynndhrangelimiter.compat.iris.IrisSupport.setShaders(command.endsWith("on"));
-            } else client.getServer().execute(() -> client.getServer().getCommandManager().parseAndExecute(
-                    client.getServer().getCommandSource(), command));
+            } else client.getSingleplayerServer().execute(() -> client.getSingleplayerServer().getCommands().performPrefixedCommand(
+                    client.getSingleplayerServer().createCommandSourceStack(), command));
         }
         String prefix = System.getProperty("wynnvista.fixture.capturePrefix");
         if (prefix != null && fixtureCaptureTicks.contains(fixtureWorldTicks)) {
-            client.options.hudHidden = true;
+            if (!client.gui.hud.isHidden()) client.gui.hud.toggle();
             String filename = prefix + "-t" + fixtureWorldTicks + ".png";
-            ScreenshotRecorder.saveScreenshot(client.runDirectory, filename,
-                    client.getFramebuffer(), 1,
+            Screenshot.grab(client.gameDirectory, filename,
+                    client.gameRenderer.mainRenderTarget(), 1,
                     message -> LOGGER.info("Fixture timeline capture: {}: {}",
                             filename, message.getString()));
         }

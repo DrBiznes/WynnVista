@@ -6,9 +6,8 @@ import me.jamino.wynndhrangelimiter.visibility.BlockRect;
 import me.jamino.wynndhrangelimiter.visibility.MaskMode;
 import me.jamino.wynndhrangelimiter.visibility.VisibilityService;
 import me.jamino.wynndhrangelimiter.visibility.VisibilitySnapshot;
-import net.irisshaders.iris.compat.dh.IrisLodRenderProgram;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL41C;
 import org.slf4j.Logger;
@@ -23,8 +22,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-/** Uploads the active visibility mask, camera-relative, to each Iris-built DH terrain program. */
-@Mixin(value = IrisLodRenderProgram.class, remap = false)
+/**
+ * Uploads the active visibility mask, camera-relative, to each Iris-built DH terrain program.
+ *
+ * <p>Targets WynnIris' (Iris 1.10) {@code IrisLodRenderProgram} by name: stock Iris 1.12, the only Iris there
+ * is for 26.x, replaced it with {@code IrisDhProgram} on its own render backend, so the class is not on the
+ * compile classpath. {@link me.jamino.wynndhrangelimiter.compat.iris.IrisSupport#dhTerrainSupported()} only
+ * lets this apply where the class and the members used here exist.
+ */
+@Mixin(targets = "net.irisshaders.iris.compat.dh.IrisLodRenderProgram", remap = false)
 public abstract class MixinDhIrisLodRenderProgram {
     @Unique private static final Logger WYNNVISTA_LOGGER = LoggerFactory.getLogger("wynnvista-dh-iris");
 
@@ -51,7 +57,7 @@ public abstract class MixinDhIrisLodRenderProgram {
     private void wynnvista$uploadMask(CallbackInfo ci) {
         if (wynnvista$rects < 0 || wynnvista$count < 0) return;
         VisibilitySnapshot snapshot = VisibilityService.current();
-        Vec3d camera = MinecraftClient.getInstance().gameRenderer.getCamera().getCameraPos();
+        Vec3 camera = Minecraft.getInstance().gameRenderer.mainCamera().position();
         List<BlockRect> rects = snapshot.mask().rectangles();
         float[] data = new float[DhIrisShaderPatch.MAX_RECTS * 4];
         for (int i = 0; i < rects.size(); i++) {

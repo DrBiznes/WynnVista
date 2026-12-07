@@ -1,10 +1,10 @@
 package me.jamino.wynndhrangelimiter.mixin.client;
 
 import com.seibel.distanthorizons.common.render.openGl.terrain.GlDhTerrainShaderProgram;
-import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
-import com.seibel.distanthorizons.core.render.RenderParams;
-import com.seibel.distanthorizons.core.util.objects.SortedArraySet;
-import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IProfilerWrapper;
+import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainRenderPass;
+import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiTerrainBufferContainer;
+import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
+import com.seibel.distanthorizons.core.render.RenderParam;
 import com.seibel.distanthorizons.lwjgl.LWJGLServiceProvider;
 import me.jamino.wynndhrangelimiter.compat.dh.DhOpenGlExactState;
 import me.jamino.wynndhrangelimiter.visibility.BlockRect;
@@ -33,9 +33,9 @@ public abstract class MixinDhOpenGlTerrainShaderProgram {
     @Unique private long wynnvista$lastTransparentRevision = -1;
 
     @Inject(method = "render", at = @At("HEAD"))
-    private void wynnvista$prepareCamera(RenderParams params, boolean opaque,
-                                         SortedArraySet<LodBufferContainer> buffers,
-                                         IProfilerWrapper profiler, CallbackInfo ci) {
+    private void wynnvista$prepareCamera(RenderParam params, EDhApiTerrainRenderPass pass,
+                                         IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> buffers,
+                                         CallbackInfo ci) {
         wynnvista$cameraX = params.exactCameraPosition.x;
         wynnvista$cameraZ = params.exactCameraPosition.z;
     }
@@ -66,9 +66,10 @@ public abstract class MixinDhOpenGlTerrainShaderProgram {
     }
 
     @Inject(method = "render", at = @At("TAIL"))
-    private void wynnvista$rendered(RenderParams params, boolean opaque,
-                                    SortedArraySet<LodBufferContainer> buffers,
-                                    IProfilerWrapper profiler, CallbackInfo ci) {
+    private void wynnvista$rendered(RenderParam params, EDhApiTerrainRenderPass pass,
+                                    IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> buffers,
+                                    CallbackInfo ci) {
+        boolean opaque = pass != EDhApiTerrainRenderPass.TRANSPARENT;
         if (!wynnvista$uniformReady) return;
         DhOpenGlExactState.rendered();
         VisibilitySnapshot snapshot = VisibilityService.current();
