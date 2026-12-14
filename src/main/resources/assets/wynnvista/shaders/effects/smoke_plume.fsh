@@ -30,14 +30,15 @@ void effect() {
     span.y = min(span.y, fragDistance);
     if (span.y <= span.x) return;
 
-    // Cheap pass without noise: find where the ray is actually inside the column, so pixels that only
+    // Cheap pass without noise: find where the ray is actually inside the column or the ring, so pixels that only
     // cross the bounding box cost almost nothing and every expensive sample lands where smoke can be.
     float coarse = (span.y - span.x) / float(COARSE_STEPS);
     float enter = -1.0;
     float leave = -1.0;
     for (int i = 0; i < COARSE_STEPS; i++) {
         float t = span.x + (float(i) + 0.5) * coarse;
-        if (column(rayOrigin + dir * t - uVent).x < 1.0) {
+        vec3 q = rayOrigin + dir * t - uVent;
+        if (column(q).x < 1.0 || ring(q).x < 1.0) {
             if (enter < 0.0) enter = t;
             leave = t;
         }

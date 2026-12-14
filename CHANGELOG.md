@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+- The Mount Wynn smoke plume changes over time: a steady column, a thin wisp, a billowing cloud and, rarely, a ring of smoke over the summit. It changes every five minutes and is the same for every player on a world. "Activity" under the smoke plume on the Wynn Plains config tab holds one of them instead.
+
 ## 2.3.0
 
 **Added**

@@ -7,12 +7,113 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SmokePlumeTest {
     @Test
-    void boundsContainTheWholeBentColumn() {
+    void boundsContainTheBentColumnAndTheRingOfEveryState() {
         WorldEffect.Bounds box = new SmokePlume().bounds();
-        assertTrue(box.minY() < SmokePlume.PEAK_Y && box.maxY() == SmokePlume.VENT_Y + SmokePlume.HEIGHT);
-        assertTrue(box.minX() <= SmokePlume.PEAK_X - SmokePlume.TOP_RADIUS);
-        assertTrue(box.maxX() >= SmokePlume.PEAK_X + SmokePlume.DRIFT_X + SmokePlume.TOP_RADIUS);
-        assertTrue(box.maxZ() >= SmokePlume.PEAK_Z + SmokePlume.DRIFT_Z + SmokePlume.TOP_RADIUS);
+        assertTrue(box.minY() < SmokePlume.PEAK_Y);
+        for (SmokePlume.State state : SmokePlume.State.values()) {
+            SmokePlume.Look look = state.look();
+            assertTrue(box.maxY() >= SmokePlume.VENT_Y + look.height(), state.name());
+            assertTrue(box.minX() <= SmokePlume.PEAK_X - look.topRadius(), state.name());
+            assertTrue(box.maxX() >= SmokePlume.PEAK_X + SmokePlume.DRIFT_X * look.drift() + look.topRadius(), state.name());
+            assertTrue(box.maxZ() >= SmokePlume.PEAK_Z + SmokePlume.DRIFT_Z * look.drift() + look.topRadius(), state.name());
+        }
+        // The ring is centred on the column's axis, which is never blown further than the top of the column.
+        for (float progress = 0; progress <= 1; progress += 0.05f) {
+            for (SmokePlume.Ring ring : new SmokePlume.Ring[] {
+                    SmokePlume.Ring.forming(progress), SmokePlume.Ring.dissolving(progress)}) {
+                assertTrue(ring.radius() + ring.thickness() <= SmokePlume.MAX_TOP_RADIUS, "reach at " + progress);
+                assertTrue(ring.height() <= SmokePlume.State.RING.look().height(),
+                        "the ring's core is on the axis of its own column at " + progress);
+                assertTrue(ring.height() + ring.thickness() <= SmokePlume.MAX_HEIGHT, "top at " + progress);
+            }
+        }
+    }
+
+    @Test
+    void steadyStateIsThePlumeAsItWas() {
+        SmokePlume.Plume plume = SmokePlume.plume(SmokePlume.Activity.STEADY, 123456, 0.5f);
+        assertEquals(new SmokePlume.Look(SmokePlume.HEIGHT, SmokePlume.TOP_RADIUS, 1, 0, 1), plume.look());
+        assertEquals(0f, plume.ring().strength());
+        assertEquals(1f, SmokePlume.plume(SmokePlume.Activity.RING, 0, 0).ring().strength());
+    }
+
+    @Test
+    void scheduleIsTheSameForEveryoneAndPicksEachStateByItsShare() {
+        int[] seen = new int[SmokePlume.State.values().length];
+        for (long slot = -4000; slot < 4000; slot++) {
+            assertEquals(SmokePlume.state(slot), SmokePlume.state(slot), "slot " + slot);
+            seen[SmokePlume.state(slot).ordinal()]++;
+        }
+        int shares = 0;
+        for (SmokePlume.State state : SmokePlume.State.values()) shares += state.share();
+        for (SmokePlume.State state : SmokePlume.State.values()) {
+            double expected = 8000.0 * state.share() / shares;
+            assertEquals(expected, seen[state.ordinal()], expected * 0.15, state.name());
+        }
+    }
+
+    @Test
+    void plumeNeverJumpsFromOneTickToTheNext() {
+        // Across slot boundaries, through whole transitions, and before the world's first tick.
+        SmokePlume.Plume last = SmokePlume.scheduled(-3 * SmokePlume.SLOT_TICKS, 0);
+        boolean ringFormed = false;
+        boolean ringDissolved = false;
+        for (long time = -3 * SmokePlume.SLOT_TICKS + 1; time < 400 * SmokePlume.SLOT_TICKS; time++) {
+            // Steady stretches are sampled sparsely: nothing changes in them.
+            if (Math.floorMod(time, SmokePlume.SLOT_TICKS) == SmokePlume.TRANSITION_TICKS + 3) {
+                time += SmokePlume.SLOT_TICKS - SmokePlume.TRANSITION_TICKS - 6;
+                last = SmokePlume.scheduled(time, 0);
+                continue;
+            }
+            SmokePlume.Plume now = SmokePlume.scheduled(time, 0);
+            String at = "tick " + time;
+            assertEquals(last.look().height(), now.look().height(), 1.0, at);
+            assertEquals(last.look().topRadius(), now.look().topRadius(), 1.0, at);
+            assertEquals(last.look().drift(), now.look().drift(), 0.005, at);
+            assertEquals(last.look().thin(), now.look().thin(), 0.002, at);
+            assertEquals(last.look().glow(), now.look().glow(), 0.005, at);
+            // A ring that is not there may be anywhere; one that is moves and fades by small steps.
+            assertEquals(last.ring().strength(), now.ring().strength(), 0.01, at);
+            if (last.ring().strength() > 0 && now.ring().strength() > 0) {
+                assertEquals(last.ring().height(), now.ring().height(), 1.0, at);
+                assertEquals(last.ring().radius(), now.ring().radius(), 1.0, at);
+                assertEquals(last.ring().thickness(), now.ring().thickness(), 0.5, at);
+            }
+            ringFormed |= now.ring().strength() > last.ring().strength();
+            ringDissolved |= now.ring().strength() < last.ring().strength();
+            last = now;
+        }
+        assertTrue(ringFormed && ringDissolved, "a ring came and went in the stretch tested");
+    }
+
+    @Test
+    void slotIsSpentInItsStateOnceTheChangeIsOver() {
+        for (long slot = 0; slot < 50; slot++) {
+            SmokePlume.State state = SmokePlume.state(slot);
+            SmokePlume.Plume plume = SmokePlume.scheduled(slot * SmokePlume.SLOT_TICKS + SmokePlume.TRANSITION_TICKS, 0);
+            assertEquals(state.look(), plume.look(), "slot " + slot);
+            assertEquals(state == SmokePlume.State.RING ? 1f : 0f, plume.ring().strength(), "slot " + slot);
+        }
+        // Partial ticks count: the plume moves between two ticks of a change.
+        long changing = 0;
+        while (SmokePlume.state(changing) == SmokePlume.state(changing - 1)) changing++;
+        long time = changing * SmokePlume.SLOT_TICKS + SmokePlume.TRANSITION_TICKS / 2;
+        float a = SmokePlume.scheduled(time, 0).look().height();
+        float b = SmokePlume.scheduled(time, 0.5f).look().height();
+        float c = SmokePlume.scheduled(time + 1, 0).look().height();
+        assertTrue(a != c && Math.abs(b - (a + c) / 2) < Math.abs(c - a) / 2, a + " " + b + " " + c);
+    }
+
+    @Test
+    void ringLeavesTheVentAsAPuffAndOpensOnTheWayUp() {
+        SmokePlume.Ring puff = SmokePlume.Ring.forming(0.05f);
+        assertTrue(puff.radius() < puff.thickness() && puff.height() < 60, "a closed puff just over the vent");
+        SmokePlume.Ring whole = SmokePlume.Ring.forming(1);
+        assertEquals(SmokePlume.Ring.WHOLE, whole);
+        assertTrue(whole.radius() > 2 * whole.thickness(), "with a hole in it once it has risen");
+        assertEquals(SmokePlume.Ring.WHOLE, SmokePlume.Ring.dissolving(0));
+        assertEquals(0f, SmokePlume.Ring.dissolving(1).strength());
+        assertTrue(SmokePlume.Ring.dissolving(1).radius() > whole.radius(), "it widens as it goes");
     }
 
     @Test
@@ -20,6 +121,7 @@ class SmokePlumeTest {
         for (SmokePlume.Style style : SmokePlume.Style.values()) {
             String source = EffectProgram.source(style.shader());
             assertTrue(source.contains("float density(vec3 q, int octaves)"), style.name());
+            assertTrue(source.contains("uniform vec4 uRing;") && source.contains("uniform float uThin;"), style.name());
             assertTrue(!source.contains("#include"), style.name());
         }
     }

@@ -23,7 +23,7 @@ const int LEVELS = 4;
 const float CELL[LEVELS] = float[](2.0, 4.0, 8.0, 16.0);         // lattice spacing in blocks
 const float BAND[LEVELS] = float[](0.0, 24.0, 72.0, 200.0);      // height above the vent where a level takes over
 const float BLEND = 1.5;                // cells of the coarser lattice, each way, over which two levels swap
-const int MAX_CELLS = 80;               // more than a ray can cross inside one level's box
+const int MAX_CELLS = 96;               // more than a ray can cross inside one level's box
 const float CUBE_OPACITY = 0.28;        // of a full-size cube of the coarsest level
 const float MIN_SIZE = 0.25;            // smaller cubes are left out rather than drawn as specks
 const float MIN_PIXELS = 1.5;           // a lattice whose cells are smaller than this on screen is not used
@@ -53,6 +53,15 @@ void marchLevel(int level, vec3 dir, float limit, float bottom, float bottomFade
     vec2 axis1 = uDrift * u1 * u1;
     vec3 boxMin = vec3(min(axis0.x, axis1.x) - radius, y0 - size, min(axis0.y, axis1.y) - radius);
     vec3 boxMax = vec3(max(axis0.x, axis1.x) + radius, y1 + size, max(axis0.y, axis1.y) + radius);
+    // The smoke ring is wider than the column it hangs around.
+    float tube = uRing.z * RING_FLAT + size;
+    if (uRing.w > 0.0 && uRing.x + tube > y0 && uRing.x - tube < y1) {
+        float ringU = uRing.x / uShape.x;
+        vec2 ringAxis = uDrift * ringU * ringU;
+        float reach = uRing.y + uRing.z + size;
+        boxMin.xz = min(boxMin.xz, ringAxis - reach);
+        boxMax.xz = max(boxMax.xz, ringAxis + reach);
+    }
 
     vec3 safe = mix(dir, vec3(1.0e-7), lessThan(abs(dir), vec3(1.0e-7)));
     vec3 a = (boxMin + uVent - rayOrigin) / safe;
@@ -103,7 +112,10 @@ void marchLevel(int level, vec3 dir, float limit, float bottom, float bottomFade
                 // cube to cube.
                 vec3 place = centre * size + lift + uVent;
                 vec3 ambient = skyLight(uAmbient, uLightColor, place.y / max(length(place), 1.0e-3));
-                float side = dot(c.zw, uLightDir.xz) * c.x / max(length(c.zw), 1.0e-3);
+                // A cube of the ring outside the column is on the side of the ring it is on.
+                vec2 outward = c.x < 1.0 ? c.zw : ring(q).yz;
+                outward *= min(c.x, 1.0) / max(length(outward), 1.0e-3);
+                float side = dot(outward, uLightDir.xz);
                 float shade = clamp(0.5 + 0.5 * side + 0.3 * uLightDir.y, 0.0, 1.0);
                 vec3 albedo = mix(vec3(0.66, 0.65, 0.64), vec3(0.97, 0.97, 0.98), smoothstep(0.0, 0.4, u));
                 albedo *= 0.8 + 0.2 * h.x;

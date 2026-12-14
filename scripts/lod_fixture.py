@@ -63,10 +63,12 @@ def write_configs(masking: bool, override: str, render_distance: float, custom_r
                   dh_engine: str = None, effects: bool = True, disabled_effects: str = "",
                   plume_style: str = "REALISTIC", fog_style: str = "REALISTIC",
                   void_style: str = "BLOCKY", disabled_parts: str = "",
-                  window: tuple = (1280, 720), pack_edges: bool = True, fog_models: bool = True) -> None:
+                  window: tuple = (1280, 720), pack_edges: bool = True, fog_models: bool = True,
+                  plume_activity: str = "DYNAMIC") -> None:
     config = RUN / "config"
     config.mkdir(parents=True, exist_ok=True)
-    options = {"smoke_plume.style": plume_style, "nether_fog.style": fog_style,
+    options = {"smoke_plume.style": plume_style, "smoke_plume.activity": plume_activity,
+               "nether_fog.style": fog_style,
                "sky_islands_void.style": void_style}
     options.update({name: False for name in disabled_parts.split(",") if name})
     (config / "WynnVista.json").write_text(json.dumps({
@@ -305,11 +307,12 @@ def cmd_run(args) -> None:
                   not args.no_effects, args.disable_effects, args.plume_style, args.fog_style,
                   args.void_style, args.disable_parts,
                   tuple(int(v) for v in args.window.lower().split("x")) if args.window else (1280, 720),
-                  not args.no_effect_edges, not args.no_fog_models)
+                  not args.no_effect_edges, not args.no_fog_models, args.plume_activity)
     env = {"WYNNVISTA_FIXTURE_COMMANDS": args.commands, "WYNNVISTA_FIXTURE_SCREENSHOT": args.screenshot,
            "WYNNVISTA_FIXTURE_TIMELINE": args.timeline, "WYNNVISTA_FIXTURE_CAPTURE_PREFIX": args.capture_prefix,
            "WYNNVISTA_FIXTURE_BURST": args.burst, "WYNNVISTA_FIXTURE_FLY": args.fly,
            "WYNNVISTA_FIXTURE_DUMP_CLOUDS": args.dump_clouds,
+           "WYNNVISTA_FIXTURE_PLUME_TIME": args.plume_time,
            "WYNNVISTA_FIXTURE_AUTOSTOP_TICKS": str(args.ticks)}
     if args.iris:
         pack = args.shaderpack or "off"
@@ -391,6 +394,11 @@ def main() -> None:
                                 "sky_islands_void.clouds, sky_islands_air.stars")
             p.add_argument("--plume-style", default="REALISTIC", choices=["REALISTIC", "BLOCKY"],
                            help="rendering style of the Mount Wynn smoke plume")
+            p.add_argument("--plume-activity", default="DYNAMIC",
+                           choices=["DYNAMIC", "STEADY", "WISP", "BILLOWING", "RING"],
+                           help="hold the smoke plume in one state, or let it follow its schedule")
+            p.add_argument("--plume-time", help="tick the plume's schedule is read at in place of the world's time, "
+                                                "to shoot a chosen moment of a change of state")
             p.add_argument("--fog-style", default="REALISTIC", choices=["REALISTIC", "BLOCKY"],
                            help="rendering style of the Roots of Corruption lava fog")
             p.add_argument("--void-style", default="BLOCKY", choices=["REALISTIC", "BLOCKY"],

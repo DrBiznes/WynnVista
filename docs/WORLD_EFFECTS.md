@@ -310,13 +310,35 @@ Better Clouds draws instanced cube geometry. Here the cubes are found per pixel 
 
 - **Lattices.** The smoke leaves the vent as many small cubes and ends as few large ones. Four lattices, with cells of 2, 4, 8 and 16 blocks, each own a band of heights above the vent: from 0, 24, 72 and 200 blocks. All of them rise with the smoke (4.8 blocks per second). Where two bands meet, over 1.5 cells of the coarser lattice each way, the small cubes shrink away while the large ones grow in, so nothing pops as cubes cross the boundary.
 - **Cubes.** A cell holds a cube when the density at its centre is high enough; the cube's size follows the density, and a smaller cube sits at a random place inside its cell. Density uses two noise octaves: finer detail would only shuffle which cells are filled.
-- **March.** For each lattice the ray is clipped to the box of that band, then walks it cell by cell (at most 80 cells) and intersects each cube exactly, front to back. The bands are stacked by height, so they are visited in the order of the ray's climb or descent. The march stops when the smoke is opaque.
+- **March.** For each lattice the ray is clipped to the box of that band, then walks it cell by cell (at most 96 cells) and intersects each cube exactly, front to back. The bands are stacked by height, so they are visited in the order of the ray's climb or descent. The march stops when the smoke is opaque.
 - **Opacity.** A full-size 16-block cube is 28% opaque; smaller cubes are fainter (18% at 2 blocks), which keeps a given thickness of smoke about equally opaque at every level while single cubes stay visible.
 - **Colour.** A cube has one colour: the plume's lighting evaluated at the cell centre, brighter on the side of the column facing the light, a per-cube variation of up to 20%, and block-style shading of the face the ray enters by (top 1.0, sides 0.9 and 0.82, underside 0.7).
 - **Near and far.** Cubes fade out between three cells and one cell from the camera. A lattice whose cells are smaller than 1.5 pixels at the plume's distance (`uPixelSize`) is not used; the first one that is large enough takes over its band. That switch happens for the whole plume at once as the camera crosses a distance, with no blend.
 - Each lattice's period divides the noise period, so cubes keep their look when the scroll wraps.
 
 The blocky style is never drawn at half resolution (`WorldEffect.halfResolution`), as the upsample would blur the cube edges.
+
+## Smoke plume states
+
+Date: 2026-12-14. The plume is no longer the same at every hour: it holds one of four states for five minutes and spends the first 45 seconds of each changing into it from the one before. "Activity" under "Mount Wynn Smoke Plume" on the Wynn Plains config tab (`smoke_plume.activity`) is `DYNAMIC` by default; `STEADY`, `WISP`, `BILLOWING` and `RING` hold one state.
+
+| State | Share | Height | Top radius | Drift | Threshold | Crater glow | |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Steady | 3 of 8 | 520 | 170 | 1 | 0 | 1 | the plume as it was |
+| Wisp | 2 of 8 | 360 | 80 | 0.8 | +0.14 | 0.6 | a thin, short trail |
+| Billowing | 2 of 8 | 580 | 215 | 1.15 | -0.07 | 1.6 | taller, wider, denser |
+| Ring | 1 of 8 | 340 | 95 | 0.35 | +0.09 | 1 | a ring of smoke over the summit, a thin column rising into its hole |
+
+- **Synced without a packet.** World time (`ClientWorld.getTime()`, the clock the smoke's rise already runs on) is cut into slots of 6000 ticks, and a slot's state is a hash of its number (`SmokePlume.state`). Everything drawn is a function of the tick (`SmokePlume.scheduled`), so players on one world see the same plume, a player who joins in the middle of a change included. Players on different Wynncraft worlds do not: their world times differ.
+- **One shape.** A state is five numbers for the column both styles already drew (`uShape`, `uDrift`, `uThin`, the glow's share) and the ring's four (`uRing`). Between two states they are mixed, so there is no second shader and no cross-fade. The rise speed is the same in every state: the scroll is time multiplied by speed, and a speed that changed would move the whole pattern at once.
+- **The ring** is a torus of smoke on the column's axis, 260 blocks over the vent, its core on a circle of radius 105, its tube 46 wide and 0.7 of that high (`ring()`, `ringDensity()` in `plume_shape.glsl`). Its noise is wrapped around the core and rolls about it three times in the scroll's period, up through the hole and down the outside. It is laid out from the direction to the axis and not from the angle around it, so it has no seam.
+- **Coming and going** (`SmokePlume.Ring`). Into the ring state a puff leaves the vent, climbs fast and then slowly, and widens until the hole opens on the way up. Out of it the ring rises another 50 blocks, widens by 30% and breaks into puffs as its threshold rises. The column changes underneath at the same time.
+- **Realistic style.** The pass without noise that finds where a ray is in smoke tests the ring as well as the column.
+- **Blocky style.** A lattice's box is widened to the ring where the ring is in its band of heights. The ring at rest is wholly in the coarsest lattice (16-block cells, from 200 blocks up), which is why it hangs where it does: across the finer ones a ray would cross more cells than the march walks. The limit went from 80 to 96 cells for the ring while it rises through them.
+- **Bounds** are those of the largest state (`MAX_HEIGHT`, `MAX_TOP_RADIUS`, `MAX_DRIFT`): 60 blocks higher and 45 wider each way than before, at every hour. The ring is inside them.
+- **Fixture.** `--plume-activity` holds a state; `--plume-time TICK` (`-Dwynnvista.plume.time`) reads the schedule at a chosen tick in place of the world's, to shoot a moment of a change. The first slots of the schedule: 0 ring, 1 steady, 2 and 3 billowing, 4 to 6 steady, 7 ring, 8 billowing, 9 wisp.
+- **Checked** (Linux, Mesa llvmpipe, Minecraft 1.21.11, no LOD mod, no shader pack, a superflat world, noon): each state in both styles from 400 blocks, level and from below; the ring forming at ticks 42250 to 42850 and dissolving at 48250 to 48750 in the realistic style; billowing at midnight; the ring at sunset. Unit tests: the schedule's shares, no jump from one tick to the next across 400 slots, the bounds.
+- **Not run:** the live server, Distant Horizons, Voxy, any shader pack, water reflections, frame times. The plume against the mountain itself was not seen: the fixture here had no Wynncraft terrain.
 
 ## Roots of Corruption lava fog
 

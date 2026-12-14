@@ -38,6 +38,9 @@ loom {
             if (System.getenv("WYNNVISTA_FIXTURE_DUMP_CLOUDS")) {
                 property("wynnvista.fixture.dumpClouds", System.getenv("WYNNVISTA_FIXTURE_DUMP_CLOUDS"))
             }
+            if (System.getenv("WYNNVISTA_FIXTURE_PLUME_TIME")) {
+                property("wynnvista.plume.time", System.getenv("WYNNVISTA_FIXTURE_PLUME_TIME"))
+            }
             if (System.getenv("WYNNVISTA_FIXTURE_FLY")) {
                 property("wynnvista.fixture.fly", System.getenv("WYNNVISTA_FIXTURE_FLY"))
             }
