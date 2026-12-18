@@ -6,6 +6,7 @@ How WynnVista is built and tested. The player-facing page is the [README](../REA
 - [Shader pack maintenance](PACK_MAINTENANCE.md): what depends on a pack or on Iris, how it breaks and how to check it
 - [Distant Horizons test notes](TESTING_DH.md), [Voxy test notes](TESTING_VOXY.md), [Iris (WynnIris) shader-pack notes](TESTING_IRIS.md)
 - [LOD visibility implementation plan](PROJECT_UPDATE_LOD_VISIBILITY.md)
+- [Plan for 3.0: the port to Minecraft 26.4 and the game's GPU API](PORT_3_0_PLAN.md)
 
 ## Status
 
