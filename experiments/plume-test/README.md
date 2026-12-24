@@ -16,6 +16,11 @@ needs Java 25 and is not part of the mod.
   after 20 seconds. Afterwards L goes to the next effect, K changes how it is drawn and J runs the timing again.
 - `PLUME_TEST="-Dplumetest.effects=mist,void"` runs only those effects.
 
+- `WITH_MODS=distanthorizons:3.5.0-26.4.1 ./run-test.sh` runs with mods from Modrinth, named by their versions there.
+  With Distant Horizons the effects stop at its terrain too; `distant-horizons-depth` is what reading it costs.
+  Give it time to make terrain with `-Dplumetest.startAfter=180`.
+- `PLUME_TEST="-Dplumetest.film=true"` saves 480 frames of a flight past each effect in `plume-film/` instead.
+
 Results and a picture of every case are saved in `plume-test/` in the game's folder. The shaders in
 `shaders/core/today` are made from the mod's own by `tools/convert_today.py`.
 
