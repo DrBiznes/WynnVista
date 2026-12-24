@@ -6,7 +6,7 @@ layout(std140) uniform PlumeFrame {
     vec4 uVentGlow;      // xyz: vent relative to the camera, w: lava glow
     vec4 uShapeScroll;   // x: height, y: radius at the vent, z: radius at the top, w: blocks the noise has risen
     vec4 uDriftSteps;    // xy: how far the top has blown, z: samples, w: noise octaves
-    vec4 uLightDir;
+    vec4 uLightDir;       // w: samples that share one shadow sample
     vec4 uLightColor;
     vec4 uAmbient;
     vec4 uFog;           // rgb: colour of distant haze, w: 1 to stop at terrain

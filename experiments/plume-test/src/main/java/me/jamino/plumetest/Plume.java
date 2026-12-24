@@ -54,16 +54,16 @@ final class Plume {
 
     /** The part of the view the plume's box can touch, or null when it is out of view. */
     static Rect project(Matrix4fc viewProjection, Vector3d camera, int width, int height) {
-        float minX = (float) (-TOP_RADIUS - camera.x);
-        float minY = (float) -camera.y;
-        float minZ = (float) (-TOP_RADIUS - camera.z);
-        float maxX = minX + DRIFT_X + 2 * TOP_RADIUS;
-        float maxY = minY + HEIGHT;
-        float maxZ = minZ + DRIFT_Z + 2 * TOP_RADIUS;
+        Vector3d low = new Vector3d(-TOP_RADIUS, 0, -TOP_RADIUS).sub(camera);
+        return project(viewProjection, low, new Vector3d(DRIFT_X + 2 * TOP_RADIUS, HEIGHT, DRIFT_Z + 2 * TOP_RADIUS).add(low), width, height);
+    }
+
+    /** The part of the view a camera-relative box can touch, or null when it is out of view. */
+    static Rect project(Matrix4fc viewProjection, Vector3d low, Vector3d high, int width, int height) {
         Vector4f[] corners = new Vector4f[8];
         for (int corner = 0; corner < 8; corner++) {
-            corners[corner] = new Vector4f((corner & 1) == 0 ? minX : maxX, (corner & 2) == 0 ? minY : maxY,
-                    (corner & 4) == 0 ? minZ : maxZ, 1).mul(viewProjection);
+            corners[corner] = new Vector4f((float) ((corner & 1) == 0 ? low.x : high.x), (float) ((corner & 2) == 0 ? low.y : high.y),
+                    (float) ((corner & 4) == 0 ? low.z : high.z), 1).mul(viewProjection);
         }
         float[] bounds = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
         for (int corner = 0; corner < 8; corner++) {

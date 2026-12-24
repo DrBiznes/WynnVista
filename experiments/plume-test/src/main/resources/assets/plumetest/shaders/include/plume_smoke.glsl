@@ -99,6 +99,8 @@ vec4 march(vec3 dir, float limit, float offset) {
     float transmittance = 1.0;
     float firstHit = -1.0;
     float shade = 1.0;
+    int unshaded = 0;
+    int shareShade = int(uLightDir.w);
     for (int i = 0; i < steps; i++) {
         if (t >= t1 || transmittance < 0.03) break;
         vec3 q = dir * t - uVentGlow.xyz;
@@ -106,7 +108,10 @@ vec4 march(vec3 dir, float limit, float offset) {
         if (d > 0.003) {
             if (firstHit < 0.0) firstHit = t;
             float u = q.y / uShapeScroll.x;
-            if (transmittance > 0.3) shade = exp(-density(q + uLightDir.xyz * 36.0, lightOctaves) * 1.6);
+            if (transmittance > 0.3 && --unshaded < 0) {
+                shade = exp(-density(q + uLightDir.xyz * 36.0, lightOctaves) * 1.6);
+                unshaded = shareShade - 1;
+            }
             vec3 albedo = mix(vec3(0.66, 0.65, 0.64), vec3(0.97, 0.97, 0.98), smoothstep(0.0, 0.4, u));
             vec3 lit = albedo * (uAmbient.rgb * mix(0.85, 1.0, u) * (0.55 + 0.2 * shade)
                     + uLightColor.rgb * mix(0.22, 0.6, shade));
@@ -121,4 +126,10 @@ vec4 march(vec3 dir, float limit, float offset) {
     if (alpha < 0.004) return vec4(0.0);
     float haze = 1.0 - exp(-max(firstHit, 0.0) * 0.00022);
     return vec4(mix(colour, uFog.rgb * alpha, haze), alpha);
+}
+
+/** Where a pixel's first sample is, for a march that is enlarged: the four pixels blended there have evenly spaced ones. */
+float evenDither(vec2 pixel) {
+    vec2 odd = mod(floor(pixel), 2.0);
+    return (odd.x == odd.y ? odd.x * 0.5 : 0.25 + odd.x * 0.5) + 0.125;
 }
