@@ -118,7 +118,7 @@ public final class PlumeTest {
     /** The effects to test: all, or those named in {@code plumetest.effects}. */
     private static List<TestEffect> effects() {
         String wanted = System.getProperty("plumetest.effects", "");
-        List<TestEffect> all = List.of(new PlumeEffect(), new LavaFogEffect(), new MistEffect(), new VoidCloudsEffect());
+        List<TestEffect> all = List.of(new PlumeEffect(), new LavaFogEffect(), new MistEffect(), new VoidCloudsEffect(), new VoidEffect());
         return wanted.isEmpty() ? all : all.stream().filter(each -> List.of(wanted.split(",")).contains(each.name())).toList();
     }
 }

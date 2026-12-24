@@ -2,6 +2,7 @@ package me.jamino.plumetest;
 
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -26,6 +27,7 @@ import org.joml.Vector4f;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Random;
@@ -87,16 +89,30 @@ final class Gpu {
                 .build();
     }
 
-    /** {@code vertices} vertices of a {@link #mesh}, into a colour and a depth image. */
-    static void drawMesh(CommandEncoder encoder, RenderPipeline pipeline, RenderPassLayout layout, GpuTextureView colour,
-                         GpuTextureView depth, boolean clear, Plume.Rect rect, int vertices, Consumer<RenderPass> bind) {
+    /** {@code vertices} vertices of a {@link #mesh} on the world, which hides it and is hidden by it. */
+    static void drawMesh(CommandEncoder encoder, RenderPipeline pipeline, RenderTarget world, Plume.Rect rect, int vertices,
+                         Consumer<RenderPass> bind) {
+        drawMeshes(encoder, pipeline, RenderPassLayouts.COLOR_DEPTH, world.getColorTextureView(), world.getDepthTextureView(), false,
+                rect, List.of(new int[] {0, vertices, 0}), bind);
+    }
+
+    /** Parts of a {@link #mesh}, each its first vertex, how many there are and its instance, into images that are cleared first. */
+    static void drawMeshes(CommandEncoder encoder, RenderPipeline pipeline, RenderPassLayout layout, GpuTextureView colour,
+                           GpuTextureView depth, Plume.Rect rect, List<int[]> draws, Consumer<RenderPass> bind) {
+        drawMeshes(encoder, pipeline, layout, colour, depth, true, rect, draws, bind);
+    }
+
+    private static void drawMeshes(CommandEncoder encoder, RenderPipeline pipeline, RenderPassLayout layout, GpuTextureView colour,
+                                   GpuTextureView depth, boolean clear, Plume.Rect rect, List<int[]> draws, Consumer<RenderPass> bind) {
         RenderPass.RenderArea area = new RenderPass.RenderArea(rect.x0(), rect.y0(), rect.width(), rect.height());
         try (RenderPass pass = encoder.createRenderPass(() -> pipeline.getLocation().toString(), layout, colour,
-                clear ? Optional.of(new Vector4f()) : Optional.empty(), depth, clear ? OptionalDouble.of(0) : OptionalDouble.empty(), area)) {
+                clear ? Optional.of(new Vector4f(0, 0, 0, 0)) : Optional.empty(), depth, clear ? OptionalDouble.of(0) : OptionalDouble.empty(), area)) {
             pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
             bind.accept(pass);
             pass.enableScissor(rect.x0(), rect.y0(), rect.width(), rect.height());
-            if (vertices > 0) pass.draw(vertices, 1, 0, 0);
+            for (int[] draw : draws) {
+                if (draw[1] > 0) pass.draw(draw[1], 1, draw[0], draw[2]);
+            }
             pass.disableScissor();
         }
     }

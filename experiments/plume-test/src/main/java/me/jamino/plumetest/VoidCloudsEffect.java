@@ -5,7 +5,6 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import net.minecraft.client.renderer.RenderPassLayouts;
 import org.joml.Vector3d;
 
 import java.util.Arrays;
@@ -146,8 +145,7 @@ final class VoidCloudsEffect extends BoxEffect {
     @Override
     protected boolean drawOwn(CommandEncoder encoder, int method, Frame frame, Plume.Rect rect) {
         if (method == 0) return false;
-        Gpu.drawMesh(encoder, blocks, RenderPassLayouts.COLOR_DEPTH, frame.world().getColorTextureView(), frame.world().getDepthTextureView(),
-                false, rect, count * 18, pass -> {
+        Gpu.drawMesh(encoder, blocks, frame.world(), rect, count * 18, pass -> {
                     pass.setUniform("Scene", scene);
                     pass.setUniform("Effect", effect);
                     pass.setUniform("uList", list.view(), Gpu.nearest());
