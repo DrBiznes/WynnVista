@@ -4,8 +4,9 @@ uniform sampler2D uLowColor;
  * A smaller march, enlarged. Where the four marches around a pixel ended at other terrain than the pixel's own,
  * only those that match are used. The terrain distance of a march is read from the depth buffer at the texel
  * the march read.
+ * `even` is for marches whose first samples differ from pixel to pixel in squares of two: those are averaged out.
  */
-vec4 lowSmoke(vec2 uv, float limit) {
+vec4 lowSmoke(vec2 uv, float limit, bool even) {
     ivec2 size = textureSize(uLowColor, 0);
     vec2 p = uv * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(p));
@@ -35,6 +36,11 @@ vec4 lowSmoke(vec2 uv, float limit) {
             matched += weight + 0.02;
         }
         blended += colour * weight;
+    }
+    if (agree && even) {
+        vec2 half_ = 0.5 / vec2(size);
+        return 0.25 * (textureLod(uLowColor, uv + half_, 0.0) + textureLod(uLowColor, uv - half_, 0.0)
+                + textureLod(uLowColor, uv + vec2(half_.x, -half_.y), 0.0) + textureLod(uLowColor, uv + vec2(-half_.x, half_.y), 0.0));
     }
     return agree ? blended : matched > 0.0 ? matching / matched : best;
 }

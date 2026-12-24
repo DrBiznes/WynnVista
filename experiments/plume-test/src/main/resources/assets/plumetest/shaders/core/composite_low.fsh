@@ -13,6 +13,6 @@ void main() {
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(uSceneDepth, 0));
     vec2 ndc = uv * 2.0 - 1.0;
     float limit = sceneDistance(uv, ndc);
-    fragColor = lowSmoke(uv, limit);
+    fragColor = lowSmoke(uv, limit, uLightDir.w > 0.5);
     if (fragColor.a < 0.002) discard;
 }

@@ -86,7 +86,7 @@ abstract class BoxEffect implements TestEffect {
                 .putVec4((float) from.x, (float) from.y, (float) from.z, 0)
                 .putVec4((float) to.x, (float) to.y, (float) to.z, 0)
                 .putVec4(frame.fogColor().x, frame.fogColor().y, frame.fogColor().z, 1)
-                .putVec4(steps, octaves, (float) (frame.seconds() % 4096), 0));
+                .putVec4(steps, octaves, (float) (frame.seconds() % 4096), method == 0 ? 0 : 1));
         Gpu.write(encoder, effect, data -> uniforms(data, method, frame));
         detail = scale == 1 ? "full resolution" : scale == 2 ? "half resolution" : "quarter resolution";
 

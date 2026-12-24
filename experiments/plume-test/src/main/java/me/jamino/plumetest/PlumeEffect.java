@@ -36,6 +36,8 @@ final class PlumeEffect implements TestEffect {
     private static final RenderPipeline MARCH_VIEW = Gpu.pipeline("march_view", Gpu.OVER_WORLD, FRAME, "uNoise", "uSceneDepth");
     private static final RenderPipeline MARCH_LOW = Gpu.pipeline("march_view", Gpu.REPLACE, FRAME, "uNoise", "uSceneDepth");
     private static final RenderPipeline MARCH_PICTURE = Gpu.pipeline("march_picture", Gpu.REPLACE, FRAME, "uNoise");
+    private static final RenderPipeline MARCH_LOW_LEAN = Gpu.pipeline("march_view_lean", Gpu.REPLACE, FRAME, "uNoise", "uSceneDepth");
+    private static final RenderPipeline MARCH_PICTURE_LEAN = Gpu.pipeline("march_picture_lean", Gpu.REPLACE, FRAME, "uNoise");
     private static final RenderPipeline COMPOSITE_LOW = Gpu.pipeline("composite_low", Gpu.OVER_WORLD, FRAME, "uSceneDepth", "uLowColor");
     private static final RenderPipeline COMPOSITE_PICTURE =
             Gpu.pipeline("composite_picture", Gpu.OVER_WORLD, FRAME_AND_PICTURES, "uSceneDepth", "uOlder", "uNewer");
@@ -60,7 +62,7 @@ final class PlumeEffect implements TestEffect {
     private String detail = "";
 
     @Override public String name() { return "plume"; }
-    @Override public List<String> methods() { return List.of("today", "saved picture", "saved picture, lean close up"); }
+    @Override public List<String> methods() { return List.of("today", "saved picture", "saved picture, lean"); }
     @Override public double lift() { return 90; }
     @Override public String detail() { return detail; }
 
@@ -128,9 +130,10 @@ final class PlumeEffect implements TestEffect {
             if (march && scale == 1) {
                 Gpu.draw(encoder, MARCH_VIEW, Gpu.WORLD, frame.world().getColorTextureView(), rect, pass -> bindMarch(pass, frame));
             } else if (march) {
-                Gpu.draw(encoder, MARCH_LOW, Gpu.SMOKE, low.view(), rect.shrink(scale, targetWidth, targetHeight), pass -> bindMarch(pass, frame));
+                Gpu.draw(encoder, method == LEAN ? MARCH_LOW_LEAN : MARCH_LOW, Gpu.SMOKE, low.view(), rect.shrink(scale, targetWidth, targetHeight),
+                        pass -> bindMarch(pass, frame));
             }
-            if (pictureShare > 0) makeTiles(encoder, firstTile, lastTile);
+            if (pictureShare > 0) makeTiles(encoder, method == LEAN ? MARCH_PICTURE_LEAN : MARCH_PICTURE, firstTile, lastTile);
             if (pictureShare == 0 && scale == 1) continue;
             RenderPipeline composite = pictureShare == 0 ? COMPOSITE_LOW : march ? COMPOSITE_BOTH : COMPOSITE_PICTURE;
             boolean saved = pictureShare > 0;
@@ -164,11 +167,11 @@ final class PlumeEffect implements TestEffect {
         pass.setUniform("uSceneDepth", frame.world().getDepthTextureView(), Gpu.nearest());
     }
 
-    private void makeTiles(CommandEncoder encoder, int from, int to) {
+    private void makeTiles(CommandEncoder encoder, RenderPipeline march, int from, int to) {
         int side = PICTURE_SIZE / TILES;
         Plume.Rect rect = to - from == TILE_COUNT ? new Plume.Rect(0, 0, PICTURE_SIZE, PICTURE_SIZE)
                 : new Plume.Rect(from % TILES * side, from / TILES * side, (from % TILES + 1) * side, (from / TILES + 1) * side);
-        Gpu.draw(encoder, MARCH_PICTURE, Gpu.SMOKE, making.image.view(), rect, pass -> {
+        Gpu.draw(encoder, march, Gpu.SMOKE, making.image.view(), rect, pass -> {
             pass.setUniform("PlumeFrame", pictureFrame);
             pass.setUniform("uNoise", Gpu.noise().view(), Gpu.linear());
         });
@@ -181,20 +184,19 @@ final class PlumeEffect implements TestEffect {
     private void begin(CommandEncoder encoder, Picture picture, Frame frame) {
         picture.camera.set(frame.camera());
         picture.toClip = Plume.frame(frame.camera());
-        writeFrame(encoder, pictureFrame, picture.toClip, PICTURE_SIZE, PICTURE_SIZE, frame, Plume.steps(PICTURE_SIZE), 4, 1, false);
+        writeFrame(encoder, pictureFrame, picture.toClip, PICTURE_SIZE, PICTURE_SIZE, frame, Plume.steps(PICTURE_SIZE), 4, false, false);
     }
 
     private void writeViewFrame(CommandEncoder encoder, Frame frame, Plume.Rect rect, int targetWidth, int targetHeight, int scale, boolean lean) {
         double distance = Math.max(1, Math.hypot(frame.camera().x, frame.camera().z));
         int steps = Plume.steps(Math.max(rect.width(), rect.height()));
         int octaves = Plume.octaves(distance * (scale == 4 ? 2 : 1), frame.projectionScaleY(), frame.world().height);
-        writeFrame(encoder, viewFrame, frame.viewProjection(), targetWidth, targetHeight, frame, lean ? Math.min(steps, 36) : steps, octaves,
-                lean ? 3 : 1, true);
+        writeFrame(encoder, viewFrame, frame.viewProjection(), targetWidth, targetHeight, frame, lean ? Math.min(steps, 36) : steps, octaves, lean, true);
     }
 
     /** The light is that of mid-morning in clear weather, so that every run is lit alike. */
     private static void writeFrame(CommandEncoder encoder, GpuBuffer buffer, Matrix4f toClip, int width, int height, Frame frame,
-                                   int steps, int octaves, int shareShade, boolean stopAtTerrain) {
+                                   int steps, int octaves, boolean smooth, boolean stopAtTerrain) {
         boolean zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
         Vector3d camera = frame.camera();
         Gpu.write(encoder, buffer, data -> data.putMat4f(new Matrix4f(toClip).invert())
@@ -202,7 +204,7 @@ final class PlumeEffect implements TestEffect {
                 .putVec4((float) -camera.x, (float) -camera.y, (float) -camera.z, 0.1f)
                 .putVec4(Plume.HEIGHT, Plume.VENT_RADIUS, Plume.TOP_RADIUS, Plume.scroll(frame.seconds()))
                 .putVec4(Plume.DRIFT_X, Plume.DRIFT_Z, steps, octaves)
-                .putVec4(Light.X, Light.Y, Light.Z, shareShade)
+                .putVec4(Light.X, Light.Y, Light.Z, smooth ? 1 : 0)
                 .putVec4(Light.RED, Light.GREEN, Light.BLUE, 0)
                 .putVec4(Light.SKY_RED, Light.SKY_GREEN, Light.SKY_BLUE, 0)
                 .putVec4(frame.fogColor().x, frame.fogColor().y, frame.fogColor().z, stopAtTerrain ? 1 : 0));

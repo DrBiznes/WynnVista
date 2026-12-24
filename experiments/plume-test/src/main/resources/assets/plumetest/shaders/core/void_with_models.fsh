@@ -83,7 +83,10 @@ vec2 layerDrift(int layer) {
 
 
 uniform sampler2D uIsles;       // the islands on the screen, from isles.fsh
-uniform sampler2D uBake;        // the layers' pixel art, from sky_islands_void_bake.fsh
+uniform sampler2D uDeep;        // the layers' pixel art, from void_art.fsh, one that repeats for each
+uniform sampler2D uVeil;
+uniform sampler2D uFar;
+uniform sampler2D uNear;
 
 layout(location = 0) out vec4 fragColor;       // premultiplied colour and opacity
 float fragDistance;   // terrain distance, for the half-resolution path
@@ -112,14 +115,12 @@ vec4 artAt(int layer, vec2 coord, vec2 perPixel) {
     vec2 x = coord - 0.5;
     vec2 cell = floor(x);
     vec2 f = clamp((x - cell - 0.5) / max(perPixel, vec2(1.0e-4)) + 0.5, 0.0, 1.0);
-    ivec2 low = ivec2(mod(cell, float(TEXELS)));
-    ivec2 high = (low + 1) % TEXELS;
-    int row = bakeRow(layer) * TEXELS;
-    vec4 a = texelFetch(uBake, ivec2(low.x, low.y + row), 0);
-    vec4 b = texelFetch(uBake, ivec2(high.x, low.y + row), 0);
-    vec4 c = texelFetch(uBake, ivec2(low.x, high.y + row), 0);
-    vec4 d = texelFetch(uBake, ivec2(high.x, high.y + row), 0);
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    // The texture's own filter blends the four texels by f.
+    vec2 at = (cell + 0.5 + f) / float(TEXELS);
+    if (layer == 0) return textureLod(uDeep, at, 0.0);
+    if (layer == 1) return textureLod(uVeil, at, 0.0);
+    if (layer == 2) return textureLod(uFar, at, 0.0);
+    return textureLod(uNear, at, 0.0);
 }
 
 /**
@@ -142,15 +143,9 @@ vec4 layerAt(int layer, vec3 dir, vec3 dirX, vec3 dirY) {
     return vec4(mix(art.rgb, MURK_COLOUR * art.a, murk), art.a);
 }
 
-/** What the pixel's islands hide of the layers behind level `isle` and those above it. */
-vec4 isleAt(int isle) {
-    vec4 there = texelFetch(uIsles, ivec2(gl_FragCoord.xy), 0);
-    return int(there.a + 0.5) == isle + 1 ? vec4(there.rgb, 1.0) : vec4(0.0);
-}
-
-/** `front` laid over `colour`, both premultiplied, `colour` opaque. */
-vec3 over(vec3 colour, vec4 front) {
-    return front.rgb + colour * (1.0 - front.a);
+/** `front` with `back` behind it, both premultiplied. */
+vec4 behind(vec4 front, vec4 back) {
+    return front + back * (1.0 - front.a);
 }
 
 /**
@@ -209,20 +204,16 @@ void effect() {
 
     vec3 dirX = viewRay(ndc + vec2(2.0 / uViewSize.x, 0.0));
     vec3 dirY = viewRay(ndc + vec2(0.0, 2.0 / uViewSize.y));
-    // The deepest first, each level of islands between the two layers of the sky it lies between. A part that is
-    // switched off is not in the bake and is not read.
-    bool isles = true;
-    vec3 colour = layerAt(0, dir, dirX, dirY).rgb;
-    if (isles) colour = over(colour, isleAt(2));
-    if (bakeRow(1) >= 0) colour = over(colour, layerAt(1, dir, dirX, dirY));
-    if (isles) {
-        colour = over(colour, isleAt(1));
-        colour = over(colour, isleAt(0));
-    }
-    if (bakeRow(2) >= 0) {
-        colour = over(colour, layerAt(2, dir, dirX, dirY));
-        colour = over(colour, layerAt(3, dir, dirX, dirY));
-    }
+    // The nearest first: what an opaque layer hides is not read.
+    vec4 there = texelFetch(uIsles, ivec2(gl_FragCoord.xy), 0);
+    int isle = int(there.a * 255.0 + 0.5) - 1;
+    vec4 whole = layerAt(3, dir, dirX, dirY);
+    if (whole.a < 0.996) whole = behind(whole, layerAt(2, dir, dirX, dirY));
+    if (whole.a < 0.996 && (isle == 0 || isle == 1)) whole = behind(whole, vec4(there.rgb, 1.0));
+    if (whole.a < 0.996) whole = behind(whole, layerAt(1, dir, dirX, dirY));
+    if (whole.a < 0.996 && isle == 2) whole = behind(whole, vec4(there.rgb, 1.0));
+    if (whole.a < 0.996) whole = behind(whole, layerAt(0, dir, dirX, dirY));
+    vec3 colour = whole.rgb;
     colour *= mix(DAY, 1.0, uGlow);
 
     // From inside the box the floor runs on to the horizon, and there goes into the sky with no line between them.

@@ -4,7 +4,11 @@
 const float NOISE_SIZE = 32.0;
 const float NOISE_PERIOD = 1280.0;
 const float EXTINCTION = 0.05;
+#ifdef LEAN
+const int COARSE_STEPS = 14;
+#else
 const int COARSE_STEPS = 32;
+#endif
 
 uniform sampler2D uNoise;        // the 32x32x32 noise as 8x4 slices, each with a one texel border that wraps
 
@@ -35,6 +39,25 @@ float fbm(vec3 p, int octaves) {
     return sum / total;
 }
 
+#ifdef LEAN
+/** smoothstep(0.0, 0.26, fbm(p) - threshold), without the finer octaves where they cannot change it. */
+float billows(vec3 p, int octaves, float threshold) {
+    float sum = 0.0;
+    float weight = 0.5;
+    float left = 1.0 - exp2(-float(octaves));
+    float total = left;
+    for (int i = 0; i < octaves; i++) {
+        sum += weight * noise(p);
+        left -= weight;
+        if (sum + left <= threshold * total) return 0.0;
+        if (sum >= (threshold + 0.26) * total) return 1.0;
+        weight *= 0.5;
+        p = p * 2.0 + vec3(0.37, 0.11, 0.73);
+    }
+    return smoothstep(0.0, 0.26, sum / total - threshold);
+}
+#endif
+
 float dither(vec2 pixel) {
     vec3 p = fract(vec3(pixel.xyx) * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yzx + 33.33);
@@ -57,6 +80,12 @@ float density(vec3 q, int octaves) {
     if (threshold >= 1.0) return 0.0;
     vec3 s = vec3(c.z, q.y - uShapeScroll.w, c.w) / NOISE_PERIOD;
     float wide = smoothstep(0.04, 0.4, u);
+#ifdef LEAN
+    // Today's smoke changes from small to wide billows over a third of its height by reading both.
+    if (wide <= 0.0 || wide >= 1.0) {
+        return billows(wide <= 0.0 ? s * 4.0 : s + vec3(0.5), octaves, threshold) * smoothstep(0.0, 0.025, u) * mix(1.0, 0.4, u);
+    }
+#endif
     float n = 0.0;
     if (wide < 1.0) n += (1.0 - wide) * fbm(s * 4.0, octaves);
     if (wide > 0.0) n += wide * fbm(s + vec3(0.5), octaves);
@@ -99,8 +128,6 @@ vec4 march(vec3 dir, float limit, float offset) {
     float transmittance = 1.0;
     float firstHit = -1.0;
     float shade = 1.0;
-    int unshaded = 0;
-    int shareShade = int(uLightDir.w);
     for (int i = 0; i < steps; i++) {
         if (t >= t1 || transmittance < 0.03) break;
         vec3 q = dir * t - uVentGlow.xyz;
@@ -108,10 +135,7 @@ vec4 march(vec3 dir, float limit, float offset) {
         if (d > 0.003) {
             if (firstHit < 0.0) firstHit = t;
             float u = q.y / uShapeScroll.x;
-            if (transmittance > 0.3 && --unshaded < 0) {
-                shade = exp(-density(q + uLightDir.xyz * 36.0, lightOctaves) * 1.6);
-                unshaded = shareShade - 1;
-            }
+            if (transmittance > 0.3) shade = exp(-density(q + uLightDir.xyz * 36.0, lightOctaves) * 1.6);
             vec3 albedo = mix(vec3(0.66, 0.65, 0.64), vec3(0.97, 0.97, 0.98), smoothstep(0.0, 0.4, u));
             vec3 lit = albedo * (uAmbient.rgb * mix(0.85, 1.0, u) * (0.55 + 0.2 * shade)
                     + uLightColor.rgb * mix(0.22, 0.6, shade));

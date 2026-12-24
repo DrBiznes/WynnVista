@@ -23,7 +23,7 @@ final class LavaFogEffect extends BoxEffect {
     }
 
     @Override public String name() { return "lava-fog"; }
-    @Override public List<String> methods() { return List.of("today", "height formula, half", "height formula, quarter"); }
+    @Override public List<String> methods() { return List.of("today", "height formula", "height formula, half"); }
     /** The ground there is at about y 85, and at about y 68 in the test world. */
     @Override public double lift() { return -17; }
 
@@ -35,7 +35,7 @@ final class LavaFogEffect extends BoxEffect {
     }
 
     @Override protected Shader shader(int method) { return method == 0 ? today : formula; }
-    @Override protected int scale(int method) { return method == 2 ? 4 : 2; }
+    @Override protected int scale(int method) { return method == 1 ? 4 : 2; }
 
     @Override
     protected void uniforms(Std140Builder data, int method, Frame frame) {

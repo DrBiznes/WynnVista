@@ -6,7 +6,7 @@ layout(std140) uniform Scene {
     vec4 uBoxLow;        // the effect's bounding box, camera-relative
     vec4 uBoxHigh;
     vec4 uFogAndTerrain; // rgb: colour of distant haze, w: 1 to stop at terrain
-    vec4 uQuality;       // x: samples, y: noise octaves, z: seconds
+    vec4 uQuality;       // x: samples, y: noise octaves, z: seconds, w: 1 where a smaller image is smoothed when it is enlarged
 };
 
 #define uViewSize uTarget.xy

@@ -39,7 +39,7 @@ final class MistEffect extends BoxEffect {
     }
 
     @Override public String name() { return "mist"; }
-    @Override public List<String> methods() { return List.of("today", "surface map, half", "surface map, quarter"); }
+    @Override public List<String> methods() { return List.of("today", "surface map", "surface map, half"); }
     /** The ground of the woods is at about y 50 to 60. */
     @Override public double lift() { return 18; }
 
@@ -52,7 +52,7 @@ final class MistEffect extends BoxEffect {
     }
 
     @Override protected Shader shader(int method) { return method == 0 ? today : view; }
-    @Override protected int scale(int method) { return method == 2 ? 4 : 2; }
+    @Override protected int scale(int method) { return method == 1 ? 4 : 2; }
 
     @Override
     protected void uniforms(Std140Builder data, int method, Frame frame) {

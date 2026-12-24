@@ -10,7 +10,7 @@ layout(location = 1) in vec2 fragCell;
 layout(location = 2) in float fragDown;
 layout(location = 3) flat in ivec2 fragKind;
 
-layout(location = 0) out vec4 fragColor;     // a: 1 + the level
+layout(location = 0) out vec4 fragColor;     // a: 1 + the level, of 255
 
 const float MURK = 0.0011;
 const vec3 MURK_COLOUR = vec3(0.075, 0.052, 0.170);
@@ -55,5 +55,5 @@ void main() {
     float footprint = ISLE_CELL * fall / (t * uPixelAngle);
     float murk = 1.0 - exp(-MURK * depth * (1.0 / fall - 1.0)) * smoothstep(BLUR, SHARP, footprint);
     colour = mix(colour, ISLE_HAZE, 1.0 - exp(-ISLE_FADE * depth));
-    fragColor = vec4(mix(colour, MURK_COLOUR, murk), 1.0 + float(isle));
+    fragColor = vec4(mix(colour, MURK_COLOUR, murk), (1.0 + float(isle)) / 255.0);
 }
