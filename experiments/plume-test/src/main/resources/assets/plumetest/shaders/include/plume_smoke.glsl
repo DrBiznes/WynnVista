@@ -1,30 +1,12 @@
 // The Realistic smoke plume of WynnVista 2.3.0 (scene.glsl, plume_shape.glsl, smoke_plume.fsh) without the
 // shader pack, cloud and fog probe parts, which neither side of the test has.
 
-layout(std140) uniform PlumeFrame {
-    mat4 uInverse;       // clip space of the target's camera -> camera-relative world
-    vec4 uTarget;        // xy: size in pixels of the target being marched, z: 1 when depth is 0 at the far plane, w: 1 when clip depth runs 0..1
-    vec4 uVentGlow;      // xyz: vent relative to the camera, w: lava glow
-    vec4 uShapeScroll;   // x: height, y: radius at the vent, z: radius at the top, w: blocks the noise has risen
-    vec4 uDriftSteps;    // xy: how far the top has blown, z: samples, w: noise octaves
-    vec4 uLightDir;
-    vec4 uLightColor;
-    vec4 uAmbient;
-    vec4 uFog;           // rgb: colour of distant haze, w: 1 to stop at terrain
-};
-
-const float INF = 1.0e9;
 const float NOISE_SIZE = 32.0;
 const float NOISE_PERIOD = 1280.0;
 const float EXTINCTION = 0.05;
 const int COARSE_STEPS = 32;
 
 uniform sampler2D uNoise;        // the 32x32x32 noise as 8x4 slices, each with a one texel border that wraps
-
-vec3 unproject(vec3 ndc) {
-    vec4 p = uInverse * vec4(ndc, 1.0);
-    return p.xyz / p.w;
-}
 
 /** Two bilinear reads in place of one trilinear: Minecraft's graphics API has 2D textures only. */
 float noise(vec3 p) {

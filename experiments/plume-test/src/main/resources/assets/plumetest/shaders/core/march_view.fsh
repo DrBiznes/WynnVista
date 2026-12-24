@@ -3,7 +3,8 @@
 
 // Today's method: the plume marched for each pixel of the view, or of a smaller copy of it.
 
-#include <plumetest:plume_common.glsl>
+#include <plumetest:plume_frame.glsl>
+#include <plumetest:plume_smoke.glsl>
 #include <plumetest:depth.glsl>
 
 layout(location = 0) out vec4 fragColor;

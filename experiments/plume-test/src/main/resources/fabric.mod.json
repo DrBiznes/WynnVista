@@ -6,7 +6,7 @@
   "description": "Times two ways of drawing WynnVista's Realistic smoke plume.",
   "authors": ["Jamino"],
   "environment": "client",
-  "entrypoints": {},
+  "entrypoints": { "client": ["me.jamino.plumetest.TestWorld"] },
   "mixins": ["plumetest.mixins.json"],
   "depends": {
     "fabricloader": ">=0.20.1",

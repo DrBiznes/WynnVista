@@ -4,7 +4,8 @@
 // A tile of the saved picture: the plume as seen from where the camera was when the picture was begun. It is
 // not cut off by terrain, which is done when the picture is put on the view.
 
-#include <plumetest:plume_common.glsl>
+#include <plumetest:plume_frame.glsl>
+#include <plumetest:plume_smoke.glsl>
 
 layout(location = 0) out vec4 fragColor;
 

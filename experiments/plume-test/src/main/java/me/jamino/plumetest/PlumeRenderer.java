@@ -57,12 +57,13 @@ final class PlumeRenderer {
     private static final RenderPipeline MARCH_VIEW = pipeline("march_view", OVER_WORLD, false, "uNoise", "uSceneDepth");
     private static final RenderPipeline MARCH_LOW = pipeline("march_view", REPLACE, false, "uNoise", "uSceneDepth");
     private static final RenderPipeline MARCH_PICTURE = pipeline("march_picture", REPLACE, false, "uNoise");
-    private static final RenderPipeline COMPOSITE_LOW = pipeline("composite_low", OVER_WORLD, true, "uSceneDepth", "uLowColor");
+    private static final RenderPipeline COMPOSITE_LOW = pipeline("composite_low", OVER_WORLD, false, "uSceneDepth", "uLowColor");
     private static final RenderPipeline COMPOSITE_PICTURE = pipeline("composite_picture", OVER_WORLD, true, "uSceneDepth", "uOlder", "uNewer");
+    private static final RenderPipeline COMPOSITE_BOTH = pipeline("composite_both", OVER_WORLD, true, "uSceneDepth", "uOlder", "uNewer", "uLowColor");
 
-    private static RenderPipeline pipeline(String shader, ColorTargetState target, boolean composite, String... samplers) {
+    private static RenderPipeline pipeline(String shader, ColorTargetState target, boolean saved, String... samplers) {
         BindGroupLayout.Builder bindings = BindGroupLayout.builder().withUniform("PlumeFrame", UniformType.UNIFORM_BUFFER);
-        if (composite) bindings.withUniform("PlumeComposite", UniformType.UNIFORM_BUFFER);
+        if (saved) bindings.withUniform("PlumeComposite", UniformType.UNIFORM_BUFFER);
         for (String sampler : samplers) bindings.withUniform(sampler, UniformType.COMBINED_IMAGE_SAMPLER);
         return RenderPipeline.builder()
                 .withLocation(Identifier.fromNamespaceAndPath("plumetest", "pipeline/" + shader + (target == REPLACE ? "_smoke" : "")))
@@ -91,7 +92,6 @@ final class PlumeRenderer {
     private final GpuTextureView noiseView;
     private final GpuBuffer viewFrame = uniforms("view", FRAME_SIZE);
     private final GpuBuffer pictureFrame = uniforms("picture", FRAME_SIZE);
-    private final GpuBuffer lowComposite = uniforms("low composite", COMPOSITE_SIZE);
     private final GpuBuffer pictureComposite = uniforms("picture composite", COMPOSITE_SIZE);
     private GpuTexture low;
     private GpuTextureView lowView;
@@ -151,7 +151,6 @@ final class PlumeRenderer {
 
         if (march && scale > 1) ensureLow(targetWidth, targetHeight);
         writeViewFrame(encoder, frame, rect, targetWidth, targetHeight, scale);
-        if (march && scale > 1) writeComposite(encoder, lowComposite, frame, 1 - pictureShare, newer, newer, 1);
         if (pictureShare > 0) {
             ensurePictures(method.pictureSize());
             boolean all = !newer.made || angleBetween(newer.camera, frame.camera()) > STALE_ANGLE;
@@ -166,8 +165,8 @@ final class PlumeRenderer {
             }
             // Written before the tiles are drawn, so a picture that is finished this frame is shown from the next.
             Picture shown = all ? making : newer;
-            if (all) writeComposite(encoder, pictureComposite, frame, pictureShare, shown, shown, 1);
-            else writeComposite(encoder, pictureComposite, frame, pictureShare, older.made ? older : newer, newer, (float) (tile + 1) / TILE_COUNT);
+            if (all) writePictures(encoder, frame, pictureShare, shown, shown, 1);
+            else writePictures(encoder, frame, pictureShare, older.made ? older : newer, newer, (float) (tile + 1) / TILE_COUNT);
             detail = method.pictureSize() + " px picture" + (march ? " + quarter resolution march" : "");
         } else {
             detail = scale == 1 ? "full resolution march" : scale == 2 ? "half resolution march" : "quarter resolution march";
@@ -181,14 +180,15 @@ final class PlumeRenderer {
                     marchInto(encoder, frame, MARCH_VIEW, RenderPassLayouts.COLOR_ONLY, frame.world().getColorTextureView(), rect);
                 } else {
                     marchInto(encoder, frame, MARCH_LOW, SMOKE, lowView, rect.shrink(scale, targetWidth, targetHeight));
-                    composite(encoder, frame, COMPOSITE_LOW, lowComposite, rect, Map.of("uLowColor", lowView));
+                    if (pictureShare == 0) composite(encoder, frame, COMPOSITE_LOW, false, rect, Map.of("uLowColor", lowView));
                 }
             }
             if (pictureShare > 0) {
                 makeTiles(encoder, firstTile, lastTile);
                 Picture from = allTiles ? making : older.made ? older : newer;
                 Picture to = allTiles ? making : newer;
-                composite(encoder, frame, COMPOSITE_PICTURE, pictureComposite, rect, Map.of("uOlder", from.view, "uNewer", to.view));
+                if (march) composite(encoder, frame, COMPOSITE_BOTH, true, rect, Map.of("uOlder", from.view, "uNewer", to.view, "uLowColor", lowView));
+                else composite(encoder, frame, COMPOSITE_PICTURE, true, rect, Map.of("uOlder", from.view, "uNewer", to.view));
             }
         }
         timer.end(encoder);
@@ -250,13 +250,13 @@ final class PlumeRenderer {
                 .putVec4(fogColor.x, fogColor.y, fogColor.z, stopAtTerrain ? 1 : 0);
     }
 
-    private void writeComposite(CommandEncoder encoder, GpuBuffer buffer, Frame frame, float share, Picture from, Picture to, float mix) {
+    private void writePictures(CommandEncoder encoder, Frame frame, float share, Picture from, Picture to, float mix) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             Std140Builder data = Std140Builder.onStack(stack, COMPOSITE_SIZE);
             data.putVec4(share, mix, 0, 0)
                     .putMat4f(clip(from, frame.camera())).putMat4f(clip(to, frame.camera()))
                     .putVec4(plane(from, frame.camera())).putVec4(plane(to, frame.camera()));
-            encoder.writeToBuffer(buffer.slice(), data.get());
+            encoder.writeToBuffer(pictureComposite.slice(), data.get());
         }
     }
 
@@ -296,13 +296,13 @@ final class PlumeRenderer {
         }
     }
 
-    private void composite(CommandEncoder encoder, Frame frame, RenderPipeline pipeline, GpuBuffer uniforms, Plume.Rect rect,
+    private void composite(CommandEncoder encoder, Frame frame, RenderPipeline pipeline, boolean saved, Plume.Rect rect,
                            Map<String, GpuTextureView> pictures) {
         try (RenderPass pass = encoder.createRenderPass(() -> "Plume composite", RenderPassLayouts.COLOR_ONLY,
                 frame.world().getColorTextureView(), Optional.empty(), null, OptionalDouble.empty(), area(rect))) {
             pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
             pass.setUniform("PlumeFrame", viewFrame);
-            pass.setUniform("PlumeComposite", uniforms);
+            if (saved) pass.setUniform("PlumeComposite", pictureComposite);
             pass.setUniform("uSceneDepth", frame.world().getDepthTextureView(), sampler(FilterMode.NEAREST));
             pictures.forEach((name, view) -> pass.setUniform(name, view, sampler(FilterMode.LINEAR)));
             drawIn(pass, rect);

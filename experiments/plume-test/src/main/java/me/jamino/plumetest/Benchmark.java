@@ -116,7 +116,6 @@ final class Benchmark {
         boolean measuring = block >= 0 && measureStart != 0;
         if (measuring && now - measureStart >= MEASURE * 1e9 && measuredFrames >= MEASURE_FRAMES) measuring = false;
         if (block < 0 || measureStart != 0 && !measuring) {
-            if (block >= 0) saveImage(minecraft);
             block++;
             if (block == order.size()) {
                 finish(minecraft);
@@ -146,6 +145,7 @@ final class Benchmark {
                 state.projectionMatrix.m11(), camera, now / 1e9 % 100_000, state.fogData.color), current.repeats(), timer);
         samples.detail = renderer.detail();
         samples.pixels = renderer.drawnPixels();
+        if (measuredFrames == 1) saveImage(minecraft);
         if (blockFrames == 1) {
             minecraft.player.sendOverlayMessage(Component.literal("Plume test " + (block + 1) + " of " + order.size()
                     + ": " + current.view().name() + ", " + current.method().label()));
@@ -169,7 +169,7 @@ final class Benchmark {
         minecraft.player.xRotO = minecraft.player.getXRot();
     }
 
-    /** The first block of every combination ends with a picture of the world, to compare how they look. */
+    /** The first block of every combination has a picture taken of the world, to compare how they look. */
     private void saveImage(Minecraft minecraft) {
         Case done = order.get(block);
         if (done.repeats() != 1 || order.indexOf(done) != block) return;

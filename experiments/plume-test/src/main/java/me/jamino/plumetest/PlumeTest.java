@@ -53,6 +53,7 @@ public final class PlumeTest {
             world = minecraft.level;
             joined = now;
             vent = null;
+            if (TestWorld.PREPARE) TestWorld.prepare(minecraft);
             if (benchmark != null) {
                 benchmark.restore(minecraft);
                 benchmark = null;
