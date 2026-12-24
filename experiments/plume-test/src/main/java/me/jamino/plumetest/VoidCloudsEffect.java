@@ -148,7 +148,7 @@ final class VoidCloudsEffect extends BoxEffect {
         Gpu.drawMesh(encoder, blocks, frame.world(), rect, count * 18, pass -> {
                     pass.setUniform("Scene", scene);
                     pass.setUniform("Effect", effect);
-                    pass.setUniform("uSceneDepth", SceneDepth.view(frame.world()), Gpu.nearest());
+                    pass.setUniform("uSceneDepth", SceneDepth.beside(), Gpu.nearest());
                     pass.setUniform("uList", list.view(), Gpu.nearest());
                     pass.setUniform("uBake", cover.view(), Gpu.nearest());
                 });

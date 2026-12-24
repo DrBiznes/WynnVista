@@ -62,6 +62,11 @@ final class SceneDepth {
         return far != null ? distance.view() : world.getDepthTextureView();
     }
 
+    /** For a pass that draws against Minecraft's depth, which it can't read as well: the distances, or without them anything. */
+    static GpuTextureView beside() {
+        return far != null ? distance.view() : Gpu.noise().view();
+    }
+
     /** What {@code uTarget.z} tells the shaders: 2 when the texture holds distances, 1 when it holds a depth that is 0 at the far plane. */
     static float kind() {
         return far != null ? 2 : 1;
