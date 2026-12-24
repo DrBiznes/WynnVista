@@ -72,6 +72,12 @@ final class PlumeEffect implements TestEffect {
                 at("160 blocks", 160, 0), at("65 blocks", 65, 0));
     }
 
+    /** Past the smoke and towards it, through the distances at which the picture gives way to the march. */
+    @Override
+    public View flight() {
+        return new View("flight", new Vector3d(-60, 60, -420), Plume.MIDDLE, new Vector3d(10, 4, 38));
+    }
+
     private static View at(String name, double distance, double speed) {
         return new View(name, new Vector3d(0, 20, -distance), Plume.MIDDLE, new Vector3d(speed, 0, 0));
     }

@@ -24,6 +24,7 @@ public final class PlumeTest {
     private static List<TestEffect> effects;
     private static GpuTimer timer;
     private static Benchmark benchmark;
+    private static Film film;
     private static Object world;
     private static long joined;
     private static boolean ran;
@@ -77,6 +78,11 @@ public final class PlumeTest {
         boolean effectNow = !typing && InputConstants.isKeyDown(InputConstants.KEY_L);
         boolean runNow = !typing && InputConstants.isKeyDown(InputConstants.KEY_J);
         double waited = (now - joined) / 1e9;
+        if (Film.WANTED && waited > START_AFTER) {
+            if (film == null) film = new Film(minecraft, effects);
+            if (!ran) ran = !film.frame(minecraft, viewProjection, camera, timer);
+            return;
+        }
         if (benchmark == null) {
             if (!ran && waited > START_AFTER && !typing || runNow && !runDown) {
                 ran = true;

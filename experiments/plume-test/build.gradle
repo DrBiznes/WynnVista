@@ -9,11 +9,22 @@ base {
     archivesName = 'wynnvista-plume-test'
 }
 
+// Mods to run the test with, such as -PwithMods=distanthorizons:3.5.0-26.4.1,sodium:mc26.4-0.9.4-fabric
+def withMods = (project.findProperty('withMods') ?: '').tokenize(',')
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     // Loads the shaders of a mod.
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    withMods.each { runtimeOnly "maven.modrinth:$it" }
 }
 
 processResources {

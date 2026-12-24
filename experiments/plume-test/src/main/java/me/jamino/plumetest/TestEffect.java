@@ -11,6 +11,11 @@ interface TestEffect {
 
     List<View> views();
 
+    /** The flight that is filmed: 8 seconds of it. */
+    default View flight() {
+        return views().stream().filter(view -> view.velocity().lengthSquared() > 0).findFirst().orElse(views().getFirst());
+    }
+
     /** Height of the player in the world less the camera's in the effect's coordinates: what puts the ground where the effect has it. */
     double lift();
 

@@ -144,7 +144,7 @@ final class Benchmark {
         blockFrames++;
 
         Vector3d camera = current.view().cameraAt((now - blockStart) / 1e9);
-        aim(minecraft, current, camera);
+        aim(minecraft, current.view(), camera, current.effect().lift(), new Vector3d(home.x, home.y, home.z));
         timer.expect(measureStart == 0 ? nanos -> {} : nanos -> samples.gpu.add(nanos / 1e6));
         if (current.method() < 0) {
             CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
@@ -167,16 +167,16 @@ final class Benchmark {
      * Turns the player towards what the view looks at, and lifts them to where the ground is as far below as it is
      * under the view. They stay in one place on the map: only the effect moves past them.
      */
-    private void aim(Minecraft minecraft, Case current, Vector3d camera) {
+    static void aim(Minecraft minecraft, View view, Vector3d camera, double lift, Vector3d home) {
         LocalPlayer player = minecraft.player;
-        Vector3d to = new Vector3d(current.view().target()).sub(current.view().camera());
+        Vector3d to = new Vector3d(view.target()).sub(view.camera());
         player.setYRot((float) -Math.toDegrees(Math.atan2(to.x, to.z)));
         player.setXRot(Math.max((float) -Math.toDegrees(Math.atan2(to.y, Math.hypot(to.x, to.z))), -40));
         player.yRotO = player.getYRot();
         player.xRotO = player.getXRot();
-        if (!flying) return;
+        if (!player.isSpectator()) return;
         player.setDeltaMovement(Vec3.ZERO);
-        player.setPos(home.x, camera.y + current.effect().lift() - player.getEyeHeight(), home.z);
+        player.setPos(home.x, camera.y + lift - player.getEyeHeight(), home.z);
         player.setOldPosAndRot();
     }
 
