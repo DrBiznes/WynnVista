@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "me.jamino.plumetest.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["LevelRendererMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

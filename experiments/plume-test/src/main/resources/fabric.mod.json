@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "plumetest",
+  "version": "${version}",
+  "name": "WynnVista Plume Test",
+  "description": "Times two ways of drawing WynnVista's Realistic smoke plume.",
+  "authors": ["Jamino"],
+  "environment": "client",
+  "entrypoints": {},
+  "mixins": ["plumetest.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "minecraft": "~26.4",
+    "java": ">=25"
+  }
+}
