@@ -27,7 +27,7 @@ final class VoidCloudsEffect extends BoxEffect {
 
     private final Shader today = Shader.of("today/sky_islands_void_clouds", "uSceneDepth", "uNoise", "uBake");
     private final RenderPipeline bakePass = Gpu.pipeline("today/sky_islands_void_clouds_bake", Gpu.REPLACE, BLOCKS, "uNoise");
-    private final RenderPipeline blocks = Gpu.mesh("cloud_blocks", Gpu.OVER_WORLD, BLOCKS, "uList", "uBake");
+    private final RenderPipeline blocks = Gpu.mesh("cloud_blocks", Gpu.OVER_WORLD, BLOCKS, "uSceneDepth", "uList", "uBake");
     private final Gpu.Image cover = Gpu.target("cloud cover", COLUMNS, COLUMNS);
     private final Gpu.Image list = Gpu.list("cloud list", GpuFormat.RGBA8_UNORM, COLUMNS, 64);
     private final Noise noise = new Noise();
@@ -148,6 +148,7 @@ final class VoidCloudsEffect extends BoxEffect {
         Gpu.drawMesh(encoder, blocks, frame.world(), rect, count * 18, pass -> {
                     pass.setUniform("Scene", scene);
                     pass.setUniform("Effect", effect);
+                    pass.setUniform("uSceneDepth", SceneDepth.view(frame.world()), Gpu.nearest());
                     pass.setUniform("uList", list.view(), Gpu.nearest());
                     pass.setUniform("uBake", cover.view(), Gpu.nearest());
                 });

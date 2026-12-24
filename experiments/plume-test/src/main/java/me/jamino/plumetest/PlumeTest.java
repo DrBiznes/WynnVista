@@ -9,6 +9,7 @@ import org.joml.Vector3d;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -67,11 +68,13 @@ public final class PlumeTest {
         }
         if (effects == null) {
             Gpu.noise();
+            SceneDepth.register();
             effects = effects();
             timer = new GpuTimer();
         }
         Vector3d eye = new Vector3d(camera.pos.x, camera.pos.y, camera.pos.z);
         Matrix4f viewProjection = new Matrix4f(camera.projectionMatrix).mul(camera.viewRotationMatrix);
+        SceneDepth.update(minecraft.gameRenderer.mainRenderTarget(), viewProjection);
 
         boolean typing = minecraft.gui.screen() != null;
         boolean methodNow = !typing && InputConstants.isKeyDown(InputConstants.KEY_K);
@@ -124,7 +127,8 @@ public final class PlumeTest {
     /** The effects to test: all, or those named in {@code plumetest.effects}. */
     private static List<TestEffect> effects() {
         String wanted = System.getProperty("plumetest.effects", "");
-        List<TestEffect> all = List.of(new PlumeEffect(), new LavaFogEffect(), new MistEffect(), new VoidCloudsEffect(), new VoidEffect());
+        List<TestEffect> all = new ArrayList<>(List.of(new PlumeEffect(), new LavaFogEffect(), new MistEffect(), new VoidCloudsEffect(), new VoidEffect()));
+        if (SceneDepth.DISTANT_HORIZONS) all.add(new SceneDepth.Cost());
         return wanted.isEmpty() ? all : all.stream().filter(each -> List.of(wanted.split(",")).contains(each.name())).toList();
     }
 }

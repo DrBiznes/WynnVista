@@ -24,6 +24,8 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     // Loads the shaders of a mod.
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    // Its API, to read the depth of its terrain when it is there.
+    compileOnly "maven.modrinth:distanthorizons:3.5.0-26.4.1"
     withMods.each { runtimeOnly "maven.modrinth:$it" }
 }
 

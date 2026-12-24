@@ -145,7 +145,7 @@ final class PlumeEffect implements TestEffect {
             boolean saved = pictureShare > 0;
             Gpu.draw(encoder, composite, Gpu.WORLD, frame.world().getColorTextureView(), rect, pass -> {
                 pass.setUniform("PlumeFrame", viewFrame);
-                pass.setUniform("uSceneDepth", frame.world().getDepthTextureView(), Gpu.nearest());
+                pass.setUniform("uSceneDepth", SceneDepth.view(frame.world()), Gpu.nearest());
                 if (march) pass.setUniform("uLowColor", low.view(), Gpu.linear());
                 if (!saved) return;
                 pass.setUniform("PlumeComposite", pictures);
@@ -170,7 +170,7 @@ final class PlumeEffect implements TestEffect {
     private void bindMarch(RenderPass pass, Frame frame) {
         pass.setUniform("PlumeFrame", viewFrame);
         pass.setUniform("uNoise", Gpu.noise().view(), Gpu.linear());
-        pass.setUniform("uSceneDepth", frame.world().getDepthTextureView(), Gpu.nearest());
+        pass.setUniform("uSceneDepth", SceneDepth.view(frame.world()), Gpu.nearest());
     }
 
     private void makeTiles(CommandEncoder encoder, RenderPipeline march, int from, int to) {
@@ -206,7 +206,7 @@ final class PlumeEffect implements TestEffect {
         boolean zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
         Vector3d camera = frame.camera();
         Gpu.write(encoder, buffer, data -> data.putMat4f(new Matrix4f(toClip).invert())
-                .putVec4(width, height, 1, zeroToOne ? 1 : 0)
+                .putVec4(width, height, SceneDepth.kind(), zeroToOne ? 1 : 0)
                 .putVec4((float) -camera.x, (float) -camera.y, (float) -camera.z, 0.1f)
                 .putVec4(Plume.HEIGHT, Plume.VENT_RADIUS, Plume.TOP_RADIUS, Plume.scroll(frame.seconds()))
                 .putVec4(Plume.DRIFT_X, Plume.DRIFT_Z, steps, octaves)

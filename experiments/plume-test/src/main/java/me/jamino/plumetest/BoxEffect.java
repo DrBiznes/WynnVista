@@ -82,7 +82,7 @@ abstract class BoxEffect implements TestEffect {
         int octaves = Plume.octaves(middleDistance, frame.projectionScaleY(), height);
         boolean zeroToOne = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
         Gpu.write(encoder, scene, data -> data.putMat4f(new Matrix4f(frame.viewProjection()).invert())
-                .putVec4(targetWidth, targetHeight, 1, zeroToOne ? 1 : 0)
+                .putVec4(targetWidth, targetHeight, SceneDepth.kind(), zeroToOne ? 1 : 0)
                 .putVec4((float) from.x, (float) from.y, (float) from.z, 0)
                 .putVec4((float) to.x, (float) to.y, (float) to.z, 0)
                 .putVec4(frame.fogColor().x, frame.fogColor().y, frame.fogColor().z, 1)
@@ -103,13 +103,13 @@ abstract class BoxEffect implements TestEffect {
                     whole ? rect : rect.shrink(scale, targetWidth, targetHeight), pass -> {
                         pass.setUniform("Scene", scene);
                         pass.setUniform("Effect", effect);
-                        pass.setUniform("uSceneDepth", frame.world().getDepthTextureView(), Gpu.nearest());
+                        pass.setUniform("uSceneDepth", SceneDepth.view(frame.world()), Gpu.nearest());
                         bind(pass, method);
                     });
             if (whole) continue;
             Gpu.draw(encoder, COMPOSITE, Gpu.WORLD, frame.world().getColorTextureView(), rect, pass -> {
                 pass.setUniform("Scene", scene);
-                pass.setUniform("uSceneDepth", frame.world().getDepthTextureView(), Gpu.nearest());
+                pass.setUniform("uSceneDepth", SceneDepth.view(frame.world()), Gpu.nearest());
                 pass.setUniform("uLowColor", small.view(), Gpu.linear());
             });
         }

@@ -2,7 +2,7 @@
 
 layout(std140) uniform Scene {
     mat4 uSceneInverse;  // clip space of the camera -> camera-relative world
-    vec4 uTarget;        // xy: size in pixels of the target being drawn, z: 1 when depth is 0 at the far plane, w: 1 when clip depth runs 0..1
+    vec4 uTarget;        // xy: size in pixels of the target being drawn, z: 1 when depth is 0 at the far plane, 2 when it is a distance, w: 1 when clip depth runs 0..1
     vec4 uBoxLow;        // the effect's bounding box, camera-relative
     vec4 uBoxHigh;
     vec4 uFogAndTerrain; // rgb: colour of distant haze, w: 1 to stop at terrain

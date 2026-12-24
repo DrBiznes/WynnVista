@@ -4,6 +4,8 @@
 #include <plumetest:effect_scene.glsl>
 #include <plumetest:cloud_blocks.glsl>
 
+uniform sampler2D uSceneDepth;
+
 layout(location = 0) in vec3 fragAt;
 layout(location = 1) flat in vec4 fragLow;
 layout(location = 2) flat in vec4 fragSize;
@@ -29,6 +31,11 @@ float withinArea(vec2 at) {
 
 void main() {
     float t = length(fragPlace);
+    // The terrain of Distant Horizons isn't in the depth buffer.
+    if (uTarget.z > 1.5) {
+        float terrain = texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+        if (terrain > 0.0 && terrain < t) discard;
+    }
     float alpha = OPACITY * fragLow.w * smoothstep(CLEAR, CLEAR_FAR, t) * (1.0 - smoothstep(CELLS_NEAR, CELLS_FAR, t))
             * max(withinArea(fragPlace.xz), 1.0 - uSkirt);
     if (alpha < 0.004) discard;
